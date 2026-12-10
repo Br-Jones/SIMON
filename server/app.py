@@ -11,6 +11,7 @@ from .voice import available, synthesize
 from .evidence import factual, query_for, grounded_answer
 from .knowledge import Library, collect_public, terms
 from .projects import Projects
+from .films import film_year, film_examples
 from . import transcription
 from starlette.concurrency import run_in_threadpool
 from concurrent.futures import ThreadPoolExecutor
@@ -35,7 +36,7 @@ class Query(BaseModel):
     text:str=Field(min_length=1,max_length=1000)
     history:list[dict[str,str]]=Field(default_factory=list,max_length=8)
     mode:str=Field(default='adaptive',pattern='^(fast|adaptive|deep)$')
-    auto_lookup:bool=False
+    auto_lookup:bool=True
 class Speech(BaseModel):
     text:str=Field(min_length=1,max_length=1500)
     engine:str=Field(default="auto",pattern="^(auto|piper|windows)$")
@@ -206,8 +207,20 @@ def chat(q:Query):
                 db.execute("INSERT INTO timers(id,due) VALUES (?,?)",(secrets.token_hex(8),time.time()+payload["seconds"]));db.commit()
     else:
         skill="local_ai"
+        year=film_year(text)
         explicit=text.lower().startswith(("look up ","search wikipedia for "))
-        if text.lower().startswith("research project "):
+        if year is not None and (explicit or q.auto_lookup) and internet_allowed():
+            skill="film_lookup"
+            with lock:events.appendleft({"skill":"external_query","ms":0,"provider":"Wikipedia category index","query":f"{year} films"})
+            try:
+                doc=film_examples(year,internet_allowed)
+                if not doc:raise ValueError("No results")
+                answer=doc["text"];verification="source_based"
+                sources=[{k:doc[k] for k in ("title","url","provider")}];source=sources[0]
+                library.save(doc["title"],doc["text"],doc["url"],doc["provider"],30*86400)
+            except Exception:
+                answer="I couldn't retrieve a reliable film list for that year. I won't guess.";verification="unconfirmed"
+        elif text.lower().startswith("research project "):
             try:
                 job=project_start(ProjectInput(topic=text[17:].strip()))
                 answer=f"Research project {job['id']} queued.";skill="research_project";verification="local_tool"
@@ -233,7 +246,8 @@ def chat(q:Query):
                     fresh=list(collect_public(query,5 if q.mode=="deep" else 3,internet_allowed))
                     for d in fresh:library.save(d["title"],d["text"],d["url"],d["provider"],30*86400)
                     if fresh:docs=fresh+docs
-                except Exception:pass
+                except Exception as exc:
+                    with lock:events.appendleft({"skill":"lookup_failed","ms":0,"provider":type(exc).__name__})
             if docs:
                 skill="knowledge"
                 unique={}
@@ -248,11 +262,11 @@ def chat(q:Query):
                 answer="I couldn't find reliable evidence. You can add a document or enable public research in the Knowledge Library."
                 verification="unconfirmed"
             else:
-                try:answer="I have not verified this against a source. "+llm(text,q.history)
-                except Exception:answer="The local AI engine is unavailable. Local tools still work."
+                answer="I don't have reliable local evidence for that question. Enable public internet lookups and automatic factual lookup, or add a trusted source to the Knowledge Library."
+                verification="unconfirmed"
         else:
             try:answer=llm(text,q.history)
             except Exception:answer="The local AI engine is unavailable. Local tools still work."
     elapsed=round((time.perf_counter()-start)*1000)
-    with lock: events.appendleft({"skill":skill,"ms":elapsed})
+    with lock: events.appendleft({"skill":skill+" / "+verification,"ms":elapsed})
     return {"answer":answer,"skill":skill,"ms":elapsed,"verification":verification,"sources":sources,"source":source and {"title":source["title"],"url":source["url"]}}

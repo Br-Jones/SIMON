@@ -1,7 +1,7 @@
 """Bounded, conservative factual routing and source checking."""
 import re,json
 def factual(text):
-    return bool(re.match(r"^\s*(?:who|what|when|where|why|how|which|is|are|was|were|did|does|do|tell me about|explain|look up|search wikipedia for)\b",text,re.I))
+    return bool(re.match(r"^\s*(?:who|what|when|where|why|how|which|is|are|was|were|did|does|do|tell me about|list|name|give me|explain|look up|search wikipedia for)\b",text,re.I))
 def query_for(text,history):
     query=re.sub(r"^\s*(?:look up|search wikipedia for)\s+","",text,flags=re.I).strip()
     # Only use the current request. Never send prior conversation to external providers.
