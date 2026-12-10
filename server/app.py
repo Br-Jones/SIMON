@@ -10,6 +10,9 @@ from .skills import route
 from .voice import available, synthesize
 from .evidence import factual, query_for, grounded_answer
 from .knowledge import Library, collect_public, terms
+from .projects import Projects
+from . import transcription
+from starlette.concurrency import run_in_threadpool
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT=Path(__file__).resolve().parent.parent
@@ -20,8 +23,9 @@ with closing(sqlite3.connect(DB)) as db:
     db.execute("CREATE TABLE IF NOT EXISTS timers (id TEXT PRIMARY KEY, due REAL NOT NULL, acknowledged INTEGER DEFAULT 0)")
     db.commit()
 library=Library(DATA/"knowledge.db")
+projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.3.0")
+app=FastAPI(title="SIMON",version="0.4.0")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -61,7 +65,7 @@ async def local_only(request:Request,call_next):
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.3.0"}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.4.0"}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
@@ -141,6 +145,48 @@ def research_start(body:ResearchInput):
 def research_cancel(id:int):
     library.cancel(id);return {"ok":True}
 
+
+class ProjectInput(BaseModel):
+    topic:str=Field(min_length=2,max_length=180)
+    limit_docs:int=Field(default=16,ge=4,le=20)
+@app.get("/api/projects")
+def project_list():return projects.list()
+@app.post("/api/projects")
+def project_start(body:ProjectInput):
+    if not internet_allowed():raise HTTPException(403,"Enable public internet lookup")
+    topic=body.topic.strip()
+    if len(topic)<2:raise HTTPException(400,"Topic required")
+    try:id=projects.create(topic,body.limit_docs)
+    except ValueError as e:raise HTTPException(409,str(e))
+    research_pool.submit(projects.run,id,topic,body.limit_docs,internet_allowed,llm,collect_public,library.save)
+    return {"id":id}
+@app.post("/api/projects/{id}/cancel")
+def project_cancel(id:int):
+    projects.cancel(id);return {"ok":True}
+@app.get("/api/transcription")
+def transcription_status():return {"available":transcription.available()}
+@app.post("/api/transcription")
+async def transcribe_audio(request:Request):
+    if request.headers.get("content-type","").split(";")[0]!="audio/wav":raise HTTPException(415,"Expected audio/wav")
+    data=bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data)>1000000:raise HTTPException(413,"Recording too large")
+    try:return {"text":await run_in_threadpool(transcription.transcribe,bytes(data))}
+    except ValueError:raise HTTPException(400,"Invalid recording format")
+    except Exception:raise HTTPException(503,"Local transcription unavailable; verify whisper.cpp installation")
+
+def resolve_question(text,history):
+    import re
+    follow=bool(re.search(r"\b(?:it|its|they|their|that|those|them)\b",text,re.I) or text.lower().startswith(("what about ","and ","how about ")))
+    if not follow or not history:return text
+    try:
+        context="\n".join(m["role"]+": "+m["content"][:350] for m in history[-4:] if m.get("role") in {"user","assistant"} and m.get("content"))
+        resolved=llm("Rewrite the latest question as a standalone question using conversation context. Return only the rewritten question, not an answer. Latest: "+text,[],context)
+        if resolved and len(resolved)<=400:return resolved
+    except Exception:pass
+    return text
+
 def evidence_bundle(docs):
     # Keep context compact for the 2048-token local model. Prefer relevant excerpts.
     sections=[]
@@ -161,23 +207,25 @@ def chat(q:Query):
     else:
         skill="local_ai"
         explicit=text.lower().startswith(("look up ","search wikipedia for "))
-        if text.lower().startswith("research "):
+        if text.lower().startswith("research project "):
+            try:
+                job=project_start(ProjectInput(topic=text[17:].strip()))
+                answer=f"Research project {job['id']} queued.";skill="research_project";verification="local_tool"
+            except Exception:answer="I could not start the research project. Check internet permission and topic."
+        elif text.lower().startswith("research "):
             topic=text[9:].strip()
             try:
                 job=research_start(ResearchInput(topic=topic))
                 answer=f"Research task {job['id']} queued. You can follow its progress in the Knowledge Library."
                 skill="research";verification="local_tool"
             except Exception:answer="I couldn't queue research. Enable internet access and provide a public topic."
-        elif explicit or factual(text) or text.lower().startswith("what about "):
+        elif explicit or factual(text) or text.lower().startswith(("what about ","and ","how about ")):
             query=query_for(text,q.history)
             # Resolve follow-ups locally only; never transmit the conversation-derived query.
-            local_query=query
-            if text.lower().startswith(("what about ","and ","how about ")) or any(w in text.lower().split() for w in ("it","its","they","their")):
-                prior=next((m["content"] for m in reversed(q.history) if m.get("role")=="user" and m.get("content")),"")
-                local_query=(prior+" "+query)[:400]
+            resolved=resolve_question(text,q.history)
+            local_query=resolved[:400]
             docs=library.search(local_query,3)
-            # Weak single-word matches must not be silently treated as relevant evidence.
-            wanted=set(terms(query))
+            wanted=set(terms(local_query))
             docs=[d for d in docs if wanted.intersection(terms(d["title"]+" "+d.get("excerpt","")))]
             if (explicit or q.auto_lookup) and internet_allowed() and (not docs or explicit or q.mode=="deep"):
                 with lock:events.appendleft({"skill":"external_query","ms":0,"provider":"Wikipedia / OpenAlex","query":query})
@@ -194,7 +242,7 @@ def chat(q:Query):
                 sources=[{"title":d["title"],"url":d.get("url",""),"provider":d["provider"]} for d in docs]
                 source=sources[0]
                 try:
-                    answer,verification=grounded_answer(text,evidence_bundle(docs),llm,verify=q.mode!="fast")
+                    answer,verification=grounded_answer(resolved,evidence_bundle(docs),llm,verify=q.mode!="fast")
                 except Exception:answer="I found local evidence, but couldn't reliably answer from it.";verification="unconfirmed"
             elif explicit or q.auto_lookup:
                 answer="I couldn't find reliable evidence. You can add a document or enable public research in the Knowledge Library."
