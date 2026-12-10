@@ -27,3 +27,8 @@ Try "what is three hundred and forty five plus two hundred and fifty three and a
 
 ## Next milestones
 Hardware diagnostic and compatible GPU runtime, local speech recognition and synthesis, authenticated Raspberry Pi satellite, wake word and echo suppression. No voice or LAN access is implemented yet. Original Privacy and NLP repositories are retained unchanged; the skills here are clean implementations inspired by them.
+
+## v0.2 voice and evidence preview
+On Windows, preview the installed local Windows speech voice in the dashboard. Optional Piper neural voice: obtain a compatible Windows x64 Piper executable and its DLLs, extract to voice/piper, and put en_GB-alan-medium.onnx and matching .onnx.json in voice/models. Alternatively set SIMON_PIPER_EXE and SIMON_PIPER_MODEL to absolute paths. No automatic model downloads; review upstream licenses and CPU requirements. The older Phenom II may not run modern Piper binaries. Windows speech is a fallback. Kokoro is not integrated yet. Voice WAV data is temporary and no external speech API is used.
+
+Automatic factual lookup requires both privacy permission and the per-page opt-in. Current question only is sent to Wikipedia; avoid private information in questions when enabled. Source checking is a second local model pass plus conservative numeric matching; this does not establish truth or independent corroboration. Deep currently uses the same check as adaptive; multi-source retrieval is future work. Fast skips the model verification pass, but retains numeric validation. Unretrieved factual responses are marked unverified. Follow-up history remains local. No microphone capture yet.
