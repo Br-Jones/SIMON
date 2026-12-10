@@ -1,2 +1,29 @@
 # SIMON
 Simple Intelligent Man On Network
+
+Local-first assistant foundation, v0.1. Windows server, Raspberry Pi satellite planned.
+
+## Windows quick start
+Install Python 3.11 (64-bit), Git, then open PowerShell in this repository:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1
+```
+Open http://127.0.0.1:8000. Installation downloads dependencies; runtime is offline by default. No cloud AI account needed. Calculator, conversions, time and persistent timers work without a model. Browser must be open for timer notifications in this version.
+
+## Local model
+Install or build a llama.cpp CUDA server compatible with your GTX 1060 (Pascal, compute capability 6.1) and Phenom II (no AVX). Do not assume current prebuilt binaries support either. Obtain a Qwen3 1.7B Q4 GGUF from a trusted source. Example, after obtaining a compatible executable:
+```powershell
+.\llama-server.exe -m C:\models\qwen3-1.7b-q4.gguf --host 127.0.0.1 --port 8081 -ngl 99 -c 2048 --alias qwen3-1.7b
+```
+SIMON uses the local OpenAI-compatible endpoint. SIMON_LLM_PORT and SIMON_MODEL can override the port/model alias. No cloud fallback. Model compatibility and actual latency need hardware testing.
+
+## Skills and privacy
+Try "what is three hundred and forty five plus two hundred and fifty three and a half", "how many feet in one mile", "set a timer for two minutes", or "what time is it". Enable online lookup then explicitly say "look up Mount Everest". Only that query is sent to Wikipedia. The local model summarizes retrieved evidence if available; source shown in browser. General chat does not automatically browse in this release. Conversation history lives in browser memory; diagnostic events live in server memory; timer deadlines persist in SQLite. Online permission resets to off on restart. No audio recorded or uploaded. Localhost-only until authenticated satellite transport is implemented.
+
+## Tests
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+```
+
+## Next milestones
+Hardware diagnostic and compatible GPU runtime, local speech recognition and synthesis, authenticated Raspberry Pi satellite, wake word and echo suppression. No voice or LAN access is implemented yet. Original Privacy and NLP repositories are retained unchanged; the skills here are clean implementations inspired by them.
