@@ -12,6 +12,8 @@ from .evidence import factual, query_for, grounded_answer
 from .knowledge import Library, collect_public, terms
 from .projects import Projects
 from .films import film_year, film_examples
+from .agent import research
+from .providers import registry
 from . import transcription
 from starlette.concurrency import run_in_threadpool
 from concurrent.futures import ThreadPoolExecutor
@@ -26,7 +28,7 @@ with closing(sqlite3.connect(DB)) as db:
 library=Library(DATA/"knowledge.db")
 projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.4.0")
+app=FastAPI(title="SIMON",version="0.5.0")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -37,6 +39,7 @@ class Query(BaseModel):
     history:list[dict[str,str]]=Field(default_factory=list,max_length=8)
     mode:str=Field(default='adaptive',pattern='^(fast|adaptive|deep)$')
     auto_lookup:bool=True
+    request_id:str=Field(default="",max_length=64)
 class Speech(BaseModel):
     text:str=Field(min_length=1,max_length=1500)
     engine:str=Field(default="auto",pattern="^(auto|piper|windows)$")
@@ -66,7 +69,7 @@ async def local_only(request:Request,call_next):
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.4.0"}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.5.0","providers":list(registry())}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
@@ -233,37 +236,21 @@ def chat(q:Query):
                 skill="research";verification="local_tool"
             except Exception:answer="I couldn't queue research. Enable internet access and provide a public topic."
         elif explicit or factual(text) or text.lower().startswith(("what about ","and ","how about ")):
-            query=query_for(text,q.history)
-            # Resolve follow-ups locally only; never transmit the conversation-derived query.
+            skill="research_agent"
             resolved=resolve_question(text,q.history)
-            local_query=resolved[:400]
-            docs=library.search(local_query,3)
-            wanted=set(terms(local_query))
-            docs=[d for d in docs if wanted.intersection(terms(d["title"]+" "+d.get("excerpt","")))]
-            if (explicit or q.auto_lookup) and internet_allowed() and (not docs or explicit or q.mode=="deep"):
-                with lock:events.appendleft({"skill":"external_query","ms":0,"provider":"Wikipedia / OpenAlex","query":query})
-                try:
-                    fresh=list(collect_public(query,5 if q.mode=="deep" else 3,internet_allowed))
-                    for d in fresh:library.save(d["title"],d["text"],d["url"],d["provider"],30*86400)
-                    if fresh:docs=fresh+docs
-                except Exception as exc:
-                    with lock:events.appendleft({"skill":"lookup_failed","ms":0,"provider":type(exc).__name__})
-            if docs:
-                skill="knowledge"
-                unique={}
-                for d in docs:unique.setdefault(d.get("url") or d["title"],d)
-                docs=list(unique.values())[:3]
-                sources=[{"title":d["title"],"url":d.get("url",""),"provider":d["provider"]} for d in docs]
-                source=sources[0]
-                try:
-                    answer,verification=grounded_answer(resolved,evidence_bundle(docs),llm,verify=q.mode!="fast")
-                except Exception:answer="I found local evidence, but couldn't reliably answer from it.";verification="unconfirmed"
-            elif explicit or q.auto_lookup:
-                answer="I couldn't find reliable evidence. You can add a document or enable public research in the Knowledge Library."
-                verification="unconfirmed"
-            else:
-                answer="I don't have reliable local evidence for that question. Enable public internet lookups and automatic factual lookup, or add a trusted source to the Knowledge Library."
-                verification="unconfirmed"
+            local_docs=library.search(resolved[:400],6)
+            def trace(stage,provider,detail):
+                with lock:events.appendleft({"skill":stage,"provider":provider,"query":detail,"ms":round((time.perf_counter()-start)*1000),"request_id":q.request_id})
+            # Outbound searches are derived from current question only, never rewritten private history.
+            permission=lambda: internet_allowed() and (explicit or q.auto_lookup)
+            try:
+                answer,verification,sources,collected=research(resolved,text,local_docs,llm,permission,q.mode,trace)
+                source=sources[0] if sources else None
+                for d in collected:
+                    if d.get("url") and d.get("text"):
+                        library.save(d["title"],d["text"],d["url"],d["provider"],30*86400)
+            except Exception:
+                answer="I couldn't complete the evidence check.";verification="unconfirmed"
         else:
             try:answer=llm(text,q.history)
             except Exception:answer="The local AI engine is unavailable. Local tools still work."
