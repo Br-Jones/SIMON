@@ -10,3 +10,5 @@ voice/
 *.gguf
 *.dll
 *.exe
+
+search/config/

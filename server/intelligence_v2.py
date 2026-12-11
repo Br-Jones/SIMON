@@ -64,7 +64,13 @@ def search_sources(query,question,allowed,limit,trace):
     if os.getenv("SIMON_SEARXNG_URL"):
         try:
             trace("v2_search","SearXNG",query)
-            hits=websearch(query)[:limit]
+            hits=websearch(query)
+            # Prefer distinct publishers before repeated domains.
+            first=[];rest=[];hosts=set()
+            for hit in hits:
+                host=domain(hit)
+                (rest if host in hosts else first).append(hit);hosts.add(host)
+            hits=(first+rest)[:limit]
             def fetch(d):
                 if not allowed():return None
                 try:
@@ -148,7 +154,7 @@ def research_v2(question,public_question,local_docs,generate,allowed,mode="adapt
         trace("v2_verdict","local model",verdict[:100])
         if verdict!="CONFLICT":
             trace("v2_compose","local model","Composing from extracted passages")
-            answer=generate("Answer the exact question directly and briefly, using only the supplied passages. If they do not answer it, reply NO_ANSWER. Do not add unrelated facts. Question: "+question,[],context).strip()
+            answer=generate("Answer in a natural complete spoken sentence using only the supplied passages. Restate the subject where helpful. Expand unit abbreviations into words and use readable number formatting. Preserve exact names and numerical values; do not invent conversions or unrelated facts. If the passages do not answer the question, reply NO_ANSWER. Question: "+question,[],context).strip()
             if answer and answer.upper().rstrip(".!") not in {"NO_ANSWER","INSUFFICIENT"} and numeric_claims(answer,context):
                 check=generate("Does the evidence support the answer to the exact question? Reply YES or NO. Question: "+question+"\nAnswer: "+answer,[],context).strip().upper().rstrip(".!")
                 trace("v2_final_verdict","local model",check[:100])

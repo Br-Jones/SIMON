@@ -15,6 +15,7 @@ from .projects import Projects
 from .films import film_year, film_examples
 from .agent import research, error_detail
 from .intelligence_v2 import research_v2
+from .benchmark import CASES,grade
 from .providers import registry
 from .lan import access, private_ipv4
 from . import transcription
@@ -31,7 +32,7 @@ with closing(sqlite3.connect(DB)) as db:
 library=Library(DATA/"knowledge.db")
 projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.6.2")
+app=FastAPI(title="SIMON",version="0.6.3")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -86,7 +87,7 @@ async def local_only(request:Request,call_next):
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.6.2","providers":list(registry()),"lan_enabled":LAN_ENABLED}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.6.3","providers":list(registry()),"lan_enabled":LAN_ENABLED}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
@@ -295,3 +296,20 @@ def chat(q:Query):
     elapsed=round((time.perf_counter()-start)*1000)
     with lock: events.appendleft({"skill":skill+" / "+verification,"ms":elapsed})
     return {"answer":answer,"skill":skill,"ms":elapsed,"verification":verification,"sources":sources,"source":source and {"title":source["title"],"url":source["url"]}}
+
+class BenchmarkInput(BaseModel):
+    index:int=Field(ge=0,lt=len(CASES))
+    engine:str=Field(default="v2",pattern="^(v2|legacy)$")
+    mode:str=Field(default="adaptive",pattern="^(fast|adaptive|deep)$")
+    max_sources:int=Field(default=5,ge=1,le=10)
+    max_rounds:int=Field(default=2,ge=1,le=3)
+@app.get("/api/benchmark")
+def benchmark_cases():
+    return [{"question":q,"expected":e} for q,_,e in CASES]
+@app.post("/api/benchmark")
+def benchmark_one(body:BenchmarkInput):
+    if not internet_allowed():raise HTTPException(403,"Enable online permission for benchmark")
+    case=CASES[body.index]
+    # The local GPU question must never be sent to public search.
+    result=chat(Query(text=case[0],engine=body.engine,mode=body.mode,max_sources=body.max_sources,max_rounds=body.max_rounds,auto_lookup=body.index!=9))
+    return {**result,"question":case[0],"expected":case[2],"grade":grade(case,result),"version":"0.6.3"}
