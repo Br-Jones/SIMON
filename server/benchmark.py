@@ -9,11 +9,11 @@ CASES=[
 ("Who was Nikola Tesla?",r"inventor|electrical engineer","Inventor and electrical engineer"),
 ("What is the speed of light?",r"299[,. ]?792[,. ]?458","299,792,458 m/s"),
 ("How many planets are in the solar system?",r"\b(?:8|eight)\b","Eight"),
-("Who wrote The Hobbit?",r"tolkien","J. R. R. Tolkien"),
+("Who wrote The Hobbit?",r"\bj\.?\s*r\.?\s*r\.?\s*tolkien\b","J. R. R. Tolkien"),
 ("What GPU does SIMON use?",r"gtx\s*1060","GTX 1060 (requires user's local document)"),
 ("What is 345 times 27?",r"\b9[,]?315\b","9,315"),
 ("Who was the first US president?",r"george washington","George Washington"),
 ]
 def grade(case,result):
-    if result["verification"] not in {"v2_evidence_checked","source_checked","source_extracted","source_based","local_tool"}:return "incomplete"
+    if result["verification"] not in {"qa_checked","v2_evidence_checked","source_checked","source_extracted","source_based","local_tool"}:return "incomplete"
     return "match" if re.search(case[1],result["answer"],re.I) else "review"

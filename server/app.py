@@ -15,6 +15,7 @@ from .projects import Projects
 from .films import film_year, film_examples
 from .agent import research, error_detail
 from .intelligence_v2 import research_v2
+from .intelligence_v3 import research_v3
 from .benchmark import CASES,grade
 from .providers import registry
 from .lan import access, private_ipv4
@@ -32,7 +33,7 @@ with closing(sqlite3.connect(DB)) as db:
 library=Library(DATA/"knowledge.db")
 projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.6.3")
+app=FastAPI(title="SIMON",version="0.7.0")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -43,7 +44,7 @@ class Query(BaseModel):
     history:list[dict[str,str]]=Field(default_factory=list,max_length=8)
     mode:str=Field(default='adaptive',pattern='^(fast|adaptive|deep)$')
     auto_lookup:bool=True
-    engine:str=Field(default="v2",pattern="^(v2|legacy)$")
+    engine:str=Field(default="v3",pattern="^(v3|v2|legacy)$")
     max_sources:int=Field(default=5,ge=1,le=10)
     max_rounds:int=Field(default=2,ge=1,le=3)
     request_id:str=Field(default="",max_length=64)
@@ -87,7 +88,7 @@ async def local_only(request:Request,call_next):
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.6.3","providers":list(registry()),"lan_enabled":LAN_ENABLED}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.7.0","providers":list(registry()),"lan_enabled":LAN_ENABLED}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
@@ -236,6 +237,7 @@ def evidence_bundle(docs):
 
 @app.post("/api/chat")
 def chat(q:Query):
+    inspection=[]
     start=time.perf_counter(); text=q.text.strip(); source=None; sources=[]; verification='unverified'; result=route(text)
     if result:
         skill,answer,payload=result
@@ -272,15 +274,20 @@ def chat(q:Query):
                 skill="research";verification="local_tool"
             except Exception:answer="I couldn't queue research. Enable internet access and provide a public topic."
         elif explicit or factual(text) or text.lower().startswith(("what about ","and ","how about ")):
-            skill="research_v2" if q.engine=="v2" else "research_agent"
+            skill="research_v3" if q.engine=="v3" else "research_v2" if q.engine=="v2" else "research_agent"
             resolved=resolve_question(text,q.history)
             local_docs=library.search(resolved[:400],6)
             def trace(stage,provider,detail):
-                with lock:events.appendleft({"skill":stage,"provider":provider,"query":detail,"ms":round((time.perf_counter()-start)*1000),"request_id":q.request_id})
+                with lock:
+                    entry={"skill":stage,"provider":provider,"query":str(detail)[:4000],"ms":round((time.perf_counter()-start)*1000),"request_id":q.request_id}
+                    if len(inspection)<180:inspection.append(entry)
+                    events.appendleft({**entry,"query":entry["query"][:180]})
             # Outbound searches are derived from current question only, never rewritten private history.
             permission=lambda: internet_allowed() and (explicit or q.auto_lookup)
             try:
-                if q.engine=="v2":
+                if q.engine=="v3":
+                    answer,verification,sources,collected=research_v3(resolved,text,local_docs,llm,permission,q.mode,trace,q.max_sources,q.max_rounds)
+                elif q.engine=="v2":
                     answer,verification,sources,collected=research_v2(resolved,text,local_docs,llm,permission,q.mode,trace,q.max_sources,q.max_rounds)
                 else:
                     answer,verification,sources,collected=research(resolved,text,local_docs,llm,permission,q.mode,trace)
@@ -288,18 +295,19 @@ def chat(q:Query):
                 for d in collected:
                     if d.get("url") and d.get("text"):
                         library.save(d["title"],d["text"],d["url"],d["provider"],30*86400)
-            except Exception:
+            except Exception as exc:
+                trace("qa_error","engine",error_detail(exc))
                 answer="I couldn't complete the evidence check.";verification="unconfirmed"
         else:
             try:answer=llm(text,q.history)
             except Exception:answer="The local AI engine is unavailable. Local tools still work."
     elapsed=round((time.perf_counter()-start)*1000)
     with lock: events.appendleft({"skill":skill+" / "+verification,"ms":elapsed})
-    return {"answer":answer,"skill":skill,"ms":elapsed,"verification":verification,"sources":sources,"source":source and {"title":source["title"],"url":source["url"]}}
+    return {"inspection":inspection,"answer":answer,"skill":skill,"ms":elapsed,"verification":verification,"sources":sources,"source":source and {"title":source["title"],"url":source["url"]}}
 
 class BenchmarkInput(BaseModel):
     index:int=Field(ge=0,lt=len(CASES))
-    engine:str=Field(default="v2",pattern="^(v2|legacy)$")
+    engine:str=Field(default="v3",pattern="^(v3|v2|legacy)$")
     mode:str=Field(default="adaptive",pattern="^(fast|adaptive|deep)$")
     max_sources:int=Field(default=5,ge=1,le=10)
     max_rounds:int=Field(default=2,ge=1,le=3)
@@ -312,4 +320,4 @@ def benchmark_one(body:BenchmarkInput):
     case=CASES[body.index]
     # The local GPU question must never be sent to public search.
     result=chat(Query(text=case[0],engine=body.engine,mode=body.mode,max_sources=body.max_sources,max_rounds=body.max_rounds,auto_lookup=body.index!=9))
-    return {**result,"question":case[0],"expected":case[2],"grade":grade(case,result),"version":"0.6.3"}
+    return {**result,"question":case[0],"expected":case[2],"grade":grade(case,result),"version":"0.7.0"}
