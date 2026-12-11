@@ -14,6 +14,7 @@ from .knowledge import Library, collect_public, terms
 from .projects import Projects
 from .films import film_year, film_examples
 from .agent import research, error_detail
+from .intelligence_v2 import research_v2
 from .providers import registry
 from .lan import access, private_ipv4
 from . import transcription
@@ -30,7 +31,7 @@ with closing(sqlite3.connect(DB)) as db:
 library=Library(DATA/"knowledge.db")
 projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.5.4")
+app=FastAPI(title="SIMON",version="0.6.0")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -41,6 +42,9 @@ class Query(BaseModel):
     history:list[dict[str,str]]=Field(default_factory=list,max_length=8)
     mode:str=Field(default='adaptive',pattern='^(fast|adaptive|deep)$')
     auto_lookup:bool=True
+    engine:str=Field(default="v2",pattern="^(v2|legacy)$")
+    max_sources:int=Field(default=5,ge=1,le=10)
+    max_rounds:int=Field(default=2,ge=1,le=3)
     request_id:str=Field(default="",max_length=64)
 class Speech(BaseModel):
     text:str=Field(min_length=1,max_length=1500)
@@ -82,7 +86,7 @@ async def local_only(request:Request,call_next):
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.5.4","providers":list(registry()),"lan_enabled":LAN_ENABLED}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.6.0","providers":list(registry()),"lan_enabled":LAN_ENABLED}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
@@ -242,7 +246,7 @@ def chat(q:Query):
         skill="local_ai"
         year=film_year(text)
         explicit=text.lower().startswith(("look up ","search wikipedia for "))
-        if year is not None and (explicit or q.auto_lookup) and internet_allowed():
+        if q.engine=="legacy" and year is not None and (explicit or q.auto_lookup) and internet_allowed():
             skill="film_lookup"
             with lock:events.appendleft({"skill":"external_query","ms":0,"provider":"Wikipedia category index","query":f"{year} films"})
             try:
@@ -267,7 +271,7 @@ def chat(q:Query):
                 skill="research";verification="local_tool"
             except Exception:answer="I couldn't queue research. Enable internet access and provide a public topic."
         elif explicit or factual(text) or text.lower().startswith(("what about ","and ","how about ")):
-            skill="research_agent"
+            skill="research_v2" if q.engine=="v2" else "research_agent"
             resolved=resolve_question(text,q.history)
             local_docs=library.search(resolved[:400],6)
             def trace(stage,provider,detail):
@@ -275,7 +279,10 @@ def chat(q:Query):
             # Outbound searches are derived from current question only, never rewritten private history.
             permission=lambda: internet_allowed() and (explicit or q.auto_lookup)
             try:
-                answer,verification,sources,collected=research(resolved,text,local_docs,llm,permission,q.mode,trace)
+                if q.engine=="v2":
+                    answer,verification,sources,collected=research_v2(resolved,text,local_docs,llm,permission,q.mode,trace,q.max_sources,q.max_rounds)
+                else:
+                    answer,verification,sources,collected=research(resolved,text,local_docs,llm,permission,q.mode,trace)
                 source=sources[0] if sources else None
                 for d in collected:
                     if d.get("url") and d.get("text"):
