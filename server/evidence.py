@@ -7,7 +7,10 @@ def query_for(text,history):
     # Only use the current request. Never send prior conversation to external providers.
     return query[:240]
 def numeric_claims(answer,evidence):
-    norm=lambda s: re.sub(r"(?<=\d),(?=\d)","",s)
+    def norm(s):
+        s=re.sub(r"(?<=\d),(?=\d)","",s)
+        words="zero one two three four five six seven eight nine ten eleven twelve".split()
+        return re.sub(r"\b(?:"+"|".join(words)+r")\b",lambda m:str(words.index(m.group().lower())),s,flags=re.I)
     pattern=r"(?<!\w)\d+(?:\.\d+)?"
     return set(re.findall(pattern,norm(answer))) <= set(re.findall(pattern,norm(evidence)))
 def grounded_answer(question,source,generate,verify=True):

@@ -31,3 +31,20 @@ class V2Tests(unittest.TestCase):
         self.assertEqual(extract("height?",doc,lambda *a:"1")["text"],doc["text"])
     def test_selection_invalid(self):
         self.assertIsNone(extract("height?",self.doc("Mountain","The mountain is 8000 meters high."),lambda *a:"3"))
+
+    def test_initials(self):
+        from server.intelligence_v2 import numbered_passages
+        self.assertTrue(any("J. R. R. Tolkien" in p for p in numbered_passages("Who wrote The Hobbit?","The Hobbit is a novel by J. R. R. Tolkien. It was published in 1937.")))
+    def test_exact_wikipedia(self):
+        from server.intelligence_v2 import prioritize
+        a={**self.doc("Albert Einstein","Physicist"),"provider":"Wikipedia"}
+        b={**self.doc("Hans Albert Einstein","Engineer"),"provider":"Wikipedia"}
+        self.assertEqual(prioritize("Who was Albert Einstein?",[b,a]),[a])
+    def test_word_numbers(self):
+        from server.evidence import numeric_claims
+        self.assertTrue(numeric_claims("There are 8 planets.","There are eight planets."))
+    def test_uncertain_evaluation_can_compose(self):
+        doc=self.doc("Washington","George Washington was the first president.")
+        replies=iter(["first president","1","INSUFFICIENT","George Washington was the first president.","YES"])
+        result=research_v2("Who was the first president?","Who was the first president?",[],lambda *a:next(replies),lambda:True,mode="fast",search=lambda *a:[doc])
+        self.assertEqual(result[1],"v2_evidence_checked")

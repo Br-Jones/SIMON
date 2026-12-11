@@ -25,7 +25,8 @@ def passage(question,body):
     return max(chunks,key=score)[:1800]
 def numbered_passages(question,body):
     # Select actual source text in Python; the model only selects an identifier.
-    blocks=re.split(r"(?<=[.!?])\s+(?=[A-Z])|\n+",body)
+    # Avoid splitting initials (J. R. R. Tolkien), abbreviations and decimal values.
+    blocks=re.split(r"(?<=[!?])\s+|(?<!\b[A-Z])(?<!\bMr)(?<!\bDr)(?<=\.)\s+(?=[A-Z])|\n+",body)
     blocks=[clean(x) for x in blocks if clean(x)]
     windows=[]
     for i,block in enumerate(blocks):
@@ -35,7 +36,8 @@ def numbered_passages(question,body):
     words=set(terms(question))
     def score(x):
         n=len(words & set(re.findall(r"\b[a-z0-9]+\b",x.lower())))
-        if re.search(r"\b(?:how tall|how far|when|distance|height)\b",question,re.I) and re.search(r"\d",x):n+=2
+        if re.search(r"\b(?:how tall|how far|when|distance|height|speed|how many)\b",question,re.I) and re.search(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b",x,re.I):n+=4
+        if re.search(r"\bspeed\b",question,re.I) and re.search(r"\d[\d, ]+\s*(?:m/s|metres|meters|kilometres|kilometers)",x,re.I):n+=6
         return n
     return sorted(windows,key=score,reverse=True)[:3]
 
@@ -88,6 +90,19 @@ def search_sources(query,question,allowed,limit,trace):
         try:out.extend(crossref(query))
         except Exception as e:trace("v2_search_failed","Crossref",error_detail(e))
     return out
+
+def prioritize(question,docs):
+    queries=public_queries(question)
+    subject=queries[0].lower().strip() if queries else ""
+    subject=re.sub(r"^the (?=solar system|speed of light)","",subject)
+    m=re.match(r"who wrote (.+)",question.strip().rstrip("?"),re.I)
+    if m:subject=m[1].lower()
+    exact=[d for d in docs if d.get("provider")=="Wikipedia" and d.get("title","").lower()==subject]
+    # Prefer a canonical encyclopedia article over its namesakes, but retain external domains.
+    if exact:
+        return exact+[d for d in docs if d.get("provider")!="Wikipedia"]
+    return docs
+
 def research_v2(question,public_question,local_docs,generate,allowed,mode="adaptive",trace=lambda *a:None,limit=5,rounds=2,search=search_sources):
     limit=min(limit,3 if mode=="fast" else 10 if mode=="deep" else 5)
     rounds=1 if mode=="fast" else min(rounds,3)
@@ -115,10 +130,10 @@ def research_v2(question,public_question,local_docs,generate,allowed,mode="adapt
             if not allowed():break
             docs=search(query if r==0 else public_question[:240],public_question,allowed,limit,trace)
             collected.extend(docs)
-            analyze(docs[:limit])
+            analyze(prioritize(question,docs)[:limit])
             if accepted and (len({domain(d) for d in accepted})>=2 or not os.getenv("SIMON_SEARXNG_URL")):break
             if r+1<rounds:trace("v2_retry","agent","Looking for additional evidence")
-    if not accepted:analyze([d for d in local_docs if d.get("provider")!="manual"][:limit])
+    if not accepted:analyze(prioritize(question,[d for d in local_docs if d.get("provider")!="manual"])[:limit])
     if not accepted:
         if collected:
             docs=collected[:2]
@@ -129,14 +144,18 @@ def research_v2(question,public_question,local_docs,generate,allowed,mode="adapt
     context="\n".join(f"Source {i}: {d['title'][:100]} — {d['text'][:600]}" for i,d in enumerate(chosen,1))
     trace("v2_evaluate","local model",str(len(chosen))+" accepted passages")
     try:
-        verdict=generate("Compare these passages for the exact question. Return AGREE if compatible and sufficient, CONFLICT if they disagree, or INSUFFICIENT if none directly answers. One label only. Question: "+question,[],context).strip().upper().rstrip(".!")
-        if verdict=="AGREE" or (len(chosen)==1 and verdict!="CONFLICT"):
+        verdict=generate("Do the passages give conflicting answers to the exact question? Reply AGREE if compatible and relevant, CONFLICT if contradictory, or INSUFFICIENT if no answer. Question: "+question,[],context).strip().upper().rstrip(".!")
+        trace("v2_verdict","local model",verdict[:100])
+        if verdict!="CONFLICT":
             trace("v2_compose","local model","Composing from extracted passages")
-            answer=generate("Answer the question naturally in one short sentence, using only these extracted passages. Do not introduce facts, numbers or citations not in the passages. Question: "+question,[],context).strip()
-            if answer and numeric_claims(answer,context):
-                check=generate("Is every claim in this answer directly supported by the passages, for the exact requested entity and property? Reply YES or NO. Question: "+question+"\nAnswer: "+answer,[],context).strip().upper().rstrip(".!")
+            answer=generate("Answer the exact question directly and briefly, using only the supplied passages. If they do not answer it, reply NO_ANSWER. Do not add unrelated facts. Question: "+question,[],context).strip()
+            if answer and answer.upper().rstrip(".!") not in {"NO_ANSWER","INSUFFICIENT"} and numeric_claims(answer,context):
+                check=generate("Does the evidence support the answer to the exact question? Reply YES or NO. Question: "+question+"\nAnswer: "+answer,[],context).strip().upper().rstrip(".!")
+                trace("v2_final_verdict","local model",check[:100])
                 if check=="YES":
                     return answer,"v2_evidence_checked",source_info(chosen),collected
+                # Do not pass off a rejected synthesis as verified. Present the actual best passage.
+            else:trace("v2_compose_rejected","agent","Missing answer or unsupported numeric value")
         trace("v2_fallback","agent","Evaluation or composition not supported")
     except Exception as e:trace("v2_model_failed","local model",error_detail(e))
     return "I found these relevant passages, but couldn't confirm a synthesized answer:\n\n"+"\n\n".join(d["title"]+": "+d["text"] for d in chosen[:2]),"evidence_only",source_info(chosen[:2]),collected
