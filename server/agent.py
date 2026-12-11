@@ -6,6 +6,7 @@ from .knowledge import terms
 from .evidence import numeric_claims
 from .providers import registry,public_queries,academic_question
 import httpx
+from .direct_facts import direct_fact
 MAX_SOURCES=4
 def parse_json(raw):
     raw=raw.strip()
@@ -47,7 +48,17 @@ def rank(question,docs):
         key=d.get("url") or d["title"]
         item={**d,"text":relevant_passage(question,body),"score":score}
         if key not in unique or score>unique[key]["score"]:unique[key]=item
-    return sorted(unique.values(),key=lambda d:d["score"],reverse=True)[:MAX_SOURCES]
+    ranked=sorted(unique.values(),key=lambda d:d["score"],reverse=True)
+    exact=[d for d in ranked if normalized(d["title"])==entity]
+    # A named entity's exact article outranks similarly named people and events.
+    if exact:
+        ranked=exact
+    distinct={}
+    for d in ranked:
+        key=normalized(d["title"])
+        if key not in distinct or (d.get("provider")=="Wikipedia" and distinct[key].get("provider")!="Wikipedia"):
+            distinct[key]=d
+    return list(distinct.values())[:MAX_SOURCES]
 def bundle(docs):
     return "\n".join(f"[{i}] {d['title'][:120]} ({d['provider']}): {d['text'][:650]}" for i,d in enumerate(docs,1))
 def check_claims(claims,docs):
@@ -101,19 +112,24 @@ def research(question,public_question,local_docs,generate,allowed,mode="adaptive
         docs=rank(question,pool)
         if not docs and queries:retrieve(queries[-1]);docs=rank(question,pool)
         if docs:
+            for doc in docs:
+                fact=direct_fact(question,doc)
+                if fact:
+                    trace("complete","extractor","Property extracted from matching source")
+                    return fact,"source_extracted",source_info([doc]),collected
             evidence=bundle(docs)
             trace("draft","local model",str(len(docs))+" sources")
             try:
                 # Plain text generation is more reliable than complex JSON on a 1.7B model.
                 # Do not ask it to copy long verbatim quotes into a tiny output budget.
-                candidate=generate("Answer the question directly in one or two short sentences using only the supplied sources. If insufficient reply INSUFFICIENT. Do not include citation numbers or markdown. Question: "+question,[],evidence).strip()
+                candidate=generate("Answer only the exact question in one short sentence using the most relevant source. Do not add unrelated facts. Keep people and events distinct. For dates distinguish event dates from surrounding date ranges. If insufficient reply INSUFFICIENT. Do not include citation numbers or markdown. Question: "+question,[],evidence).strip()
                 if candidate.upper().rstrip(".!")=="INSUFFICIENT" or not candidate:
                     trace("rejected","agent","Model found insufficient evidence")
                 elif not numeric_claims(candidate,"\n".join(d["text"][:650] for d in docs)):
                     trace("rejected","agent","Answer contains numbers absent from evidence")
                 else:
                     trace("verify","local model","Checking answer against passages")
-                    verdict=generate("Classify the answer using only the sources. SUPPORTED if all material claims are supported and answer is relevant; PARTIAL if relevant but evidence incomplete; UNSUPPORTED if contradicted, invented, or irrelevant. Reply with one label only. Question: "+question+"\nAnswer: "+candidate,[],evidence).strip().upper().rstrip(".!")
+                    verdict=generate("Classify the answer using only the sources. Check that each fact belongs to the exact named person or event, and that any measurement or date describes the requested property, not a related property or time span. SUPPORTED if all material claims are supported and answer is relevant; PARTIAL if relevant but evidence incomplete; UNSUPPORTED if contradicted, invented, or irrelevant. Reply with one label only. Question: "+question+"\nAnswer: "+candidate,[],evidence).strip().upper().rstrip(".!")
                     if verdict=="SUPPORTED":
                         trace("complete","agent","Source consistency check passed")
                         return candidate,"source_checked",source_info(docs),collected

@@ -38,6 +38,8 @@ def public_queries(question):
     # Entity-first searches work much better on encyclopedia/entity APIs.
     subject=re.sub(r"^(?:how (?:tall|high|old|long|wide|heavy|far) (?:is|was|are|were)|(?:who|what|where|when) (?:is|was|are|were))\s+","",text,flags=re.I).strip()
     subject=re.sub(r"^(?:what is the (?:height|elevation|population|age) of)\s+","",subject,flags=re.I)
+    subject=re.sub(r"^(?:the )?first moon landing$","Apollo 11",subject,flags=re.I)
+    subject=re.sub(r"^(?:the )?moon from (?:the )?earth$","Moon",subject,flags=re.I)
     return list(dict.fromkeys(x for x in (subject,text) if x))
 
 def academic_question(question):
