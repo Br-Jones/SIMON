@@ -1,6 +1,7 @@
 """Structured year-specific film retrieval from Wikipedia's category index."""
 import re
 import httpx
+from .http_config import PUBLIC_HEADERS
 
 def film_year(question):
     if not re.search(r"\b(?:films?|movies?)\b",question,re.I):return None
@@ -12,7 +13,7 @@ def film_year(question):
 def film_examples(year,allowed,client_factory=httpx.Client):
     if not allowed():return None
     category=f"Category:{year} films"
-    with client_factory(timeout=10,trust_env=False,headers={"User-Agent":"SIMON/0.4 local assistant"}) as client:
+    with client_factory(timeout=10,trust_env=False,headers=PUBLIC_HEADERS) as client:
         r=client.get("https://en.wikipedia.org/w/api.php",params={"action":"query","list":"categorymembers","cmtitle":category,"cmnamespace":0,"cmtype":"page","cmlimit":20,"format":"json"})
         r.raise_for_status()
         titles=[x["title"] for x in r.json().get("query",{}).get("categorymembers",[]) if x.get("title") and not x["title"].startswith(("List of ","Wikipedia:"))]

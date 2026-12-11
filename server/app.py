@@ -3,6 +3,7 @@ from pathlib import Path
 from collections import deque
 from contextlib import closing
 import httpx
+from .http_config import PUBLIC_HEADERS
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
@@ -29,7 +30,7 @@ with closing(sqlite3.connect(DB)) as db:
 library=Library(DATA/"knowledge.db")
 projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.5.2")
+app=FastAPI(title="SIMON",version="0.5.3")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -81,7 +82,7 @@ async def local_only(request:Request,call_next):
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.5.2","providers":list(registry()),"lan_enabled":LAN_ENABLED}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.5.3","providers":list(registry()),"lan_enabled":LAN_ENABLED}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
@@ -116,7 +117,7 @@ def llm(text,history,context=""):
         if not answer or "<think>" in answer: raise ValueError("No final response")
         return answer
 def lookup(query):
-    with httpx.Client(timeout=8,trust_env=False,headers={"User-Agent":"SIMON/0.1 local personal assistant"}) as client:
+    with httpx.Client(timeout=8,trust_env=False,headers=PUBLIC_HEADERS) as client:
         r=client.get("https://en.wikipedia.org/w/api.php",params={"action":"query","generator":"search","gsrsearch":query,"gsrlimit":1,"prop":"extracts|info","exintro":1,"explaintext":1,"inprop":"url","format":"json"})
         r.raise_for_status()
         pages=r.json().get("query",{}).get("pages",{})

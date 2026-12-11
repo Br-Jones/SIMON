@@ -55,3 +55,7 @@ The factual agent uses plain short answers, numerical checks and a separate SUPP
 
 ### Retrieval relevance correction
 General factual requests prefer entity-first encyclopedia searches and exclude academic abstracts unless the question indicates research/science intent. Cached academic documents no longer block ordinary lookups. Relevant sentence selection and entity-title ranking improve evidence quality. Academic research projects are unchanged.
+
+
+## v0.5.3 public HTTP identification
+Public clients use one shared User-Agent, defaulting to the exact SIMONBot identifier confirmed to work against Wikimedia on the target server. Override via SIMON_PUBLIC_USER_AGENT with a descriptive application identifier and valid contact URL. TLS verification remains enabled. No changes to local llama.cpp requests. Provider-specific rate limits still apply.

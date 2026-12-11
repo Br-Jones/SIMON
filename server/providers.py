@@ -1,11 +1,12 @@
 """Explicit, allowlisted public search adapters. No arbitrary URL fetching."""
 import os,re,html
 import httpx
+from .http_config import PUBLIC_HEADERS
 from .knowledge import wikipedia,openalex
 from .films import film_year,film_examples
 from urllib.parse import urlsplit
 def request(url,params):
-    with httpx.Client(timeout=8,trust_env=False,follow_redirects=False,headers={"User-Agent":"SIMON/0.5 personal research"}) as client:
+    with httpx.Client(timeout=8,trust_env=False,follow_redirects=False,headers=PUBLIC_HEADERS) as client:
         r=client.get(url,params=params);r.raise_for_status();return r.json()
 def clean(s):
     return html.unescape(re.sub(r"<[^>]*>","",str(s or ""))).strip()
