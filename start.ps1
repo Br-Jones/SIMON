@@ -1,5 +1,6 @@
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+$env:SIMON_LAN = "0"
 if (-not (Test-Path ".venv\Scripts\python.exe")) {
     py -3.11 -m venv .venv
     if ($LASTEXITCODE -ne 0) { throw "Install Python 3.11 first." }

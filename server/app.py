@@ -14,6 +14,7 @@ from .projects import Projects
 from .films import film_year, film_examples
 from .agent import research
 from .providers import registry
+from .lan import access, private_ipv4
 from . import transcription
 from starlette.concurrency import run_in_threadpool
 from concurrent.futures import ThreadPoolExecutor
@@ -28,7 +29,7 @@ with closing(sqlite3.connect(DB)) as db:
 library=Library(DATA/"knowledge.db")
 projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.5.0")
+app=FastAPI(title="SIMON",version="0.5.1")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -51,25 +52,36 @@ def speech(body:Speech):
     except Exception: raise HTTPException(503,"Local voice unavailable; check engine installation.")
 class Privacy(BaseModel):
     online:bool
+LAN_ENABLED=os.getenv("SIMON_LAN","0")=="1"
+LAN_IP=os.getenv("SIMON_LAN_IP","")
+LAN_PASSWORD=os.getenv("SIMON_LAN_PASSWORD","")
+if LAN_ENABLED and (not private_ipv4(LAN_IP) or len(LAN_PASSWORD)<16):
+    raise RuntimeError("LAN mode requires a private IPv4 address and a password of at least 16 characters")
 @app.middleware("http")
 async def local_only(request:Request,call_next):
-    # The initial release is intentionally localhost-only; no LAN auth yet.
-    if request.client.host not in {"127.0.0.1","::1","testclient"} or request.url.hostname not in {"localhost","127.0.0.1","::1","testserver"}:
-        from fastapi.responses import JSONResponse
-        return JSONResponse({"detail":"Local access only"},status_code=403)
-    origin=request.headers.get("origin")
-    if origin and origin not in {"http://127.0.0.1:8000","http://localhost:8000","http://testserver"}:
-        from fastapi.responses import JSONResponse
-        return JSONResponse({"detail":"Origin denied"},status_code=403)
+    from fastapi.responses import JSONResponse
+    client=request.client.host if request.client else ""
+    code=access(client,request.url.hostname,request.headers.get("origin"),request.url.scheme,request.url.netloc,request.headers.get("authorization",""),LAN_ENABLED,LAN_PASSWORD,LAN_IP)
+    if code==401:
+        return JSONResponse({"detail":"SIMON login required"},status_code=401,headers={"WWW-Authenticate":'Basic realm="SIMON", charset="UTF-8"',"Cache-Control":"no-store"})
+    if code!=200:
+        return JSONResponse({"detail":"Access denied"},status_code=403)
+    if request.method not in {"GET","HEAD","OPTIONS"}:
+        # Browser cross-site requests must not modify state even if Basic credentials are cached.
+        if request.headers.get("sec-fetch-site") in {"cross-site","same-site"}:
+            return JSONResponse({"detail":"Cross-origin request denied"},status_code=403)
+        if request.headers.get("content-type","").split(";")[0] not in {"application/json","audio/wav"}:
+            return JSONResponse({"detail":"Unsupported request type"},status_code=415)
     response=await call_next(request)
     response.headers["Cache-Control"]="no-store"
     response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["X-Frame-Options"]="DENY"
     return response
 @app.get("/")
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.5.0","providers":list(registry())}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.5.1","providers":list(registry()),"lan_enabled":LAN_ENABLED}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
