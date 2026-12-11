@@ -31,7 +31,7 @@ with closing(sqlite3.connect(DB)) as db:
 library=Library(DATA/"knowledge.db")
 projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.6.0")
+app=FastAPI(title="SIMON",version="0.6.1")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -86,7 +86,7 @@ async def local_only(request:Request,call_next):
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.6.0","providers":list(registry()),"lan_enabled":LAN_ENABLED}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.6.1","providers":list(registry()),"lan_enabled":LAN_ENABLED}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
