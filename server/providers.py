@@ -33,7 +33,11 @@ def websearch(q):
 def registry():
     return {"Wikipedia":lambda q:wikipedia(q,3),"Wikidata":wikidata,"OpenAlex":lambda q:openalex(q,3),"Crossref":crossref,**({"Web search":websearch} if os.getenv("SIMON_SEARXNG_URL") else {})}
 def public_queries(question):
-    # Only derive outbound queries from the current user message, not private context.
     text=re.sub(r"^\s*(?:look up|search wikipedia for)\s+","",question,flags=re.I).strip(" ?.!")[:240]
-    compact=re.sub(r"^(?:who|what|when|where|why|how|which)\s+(?:is|are|was|were|did|does|do|many|much|tall|old)?\s*","",text,flags=re.I).strip()
-    return list(dict.fromkeys(x for x in (text,compact) if x))
+    # Entity-first searches work much better on encyclopedia/entity APIs.
+    subject=re.sub(r"^(?:how (?:tall|high|old|long|wide|heavy|far) (?:is|was|are|were)|(?:who|what|where|when) (?:is|was|are|were))\s+","",text,flags=re.I).strip()
+    subject=re.sub(r"^(?:what is the (?:height|elevation|population|age) of)\s+","",subject,flags=re.I)
+    return list(dict.fromkeys(x for x in (subject,text) if x))
+
+def academic_question(question):
+    return bool(re.search(r"\b(?:study|studies|research|paper|scientific|clinical|experiment|journal|evidence|mechanism|miocene|prehistoric|geological)\b",question,re.I) or re.match(r"how does\b",question,re.I))

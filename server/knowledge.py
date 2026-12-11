@@ -86,7 +86,7 @@ class Library:
 
 def wikipedia(query,limit=3):
     with httpx.Client(timeout=10,trust_env=False,headers={"User-Agent":"SIMON/0.3 local research assistant"}) as client:
-        r=client.get("https://en.wikipedia.org/w/api.php",params={"action":"query","generator":"search","gsrsearch":query,"gsrlimit":limit,"prop":"extracts|info","explaintext":1,"exintro":1,"inprop":"url","format":"json"})
+        r=client.get("https://en.wikipedia.org/w/api.php",params={"action":"query","generator":"search","gsrsearch":query,"gsrlimit":limit,"prop":"extracts|info","explaintext":1,"exintro":1,"exchars":10000,"inprop":"url","format":"json"})
         r.raise_for_status()
         pages=r.json().get("query",{}).get("pages",{})
         return [{"title":p["title"],"text":p["extract"][:12000],"url":p.get("fullurl",""),"provider":"Wikipedia"} for p in sorted(pages.values(),key=lambda p:p.get("index",999)) if p.get("extract")]

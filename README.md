@@ -52,3 +52,6 @@ The normal start.ps1 remains localhost-only. Stop it, find the server's private 
 
 ## v0.5.2 retrieval diagnostics and practical verification
 The factual agent uses plain short answers, numerical checks and a separate SUPPORTED/PARTIAL/UNSUPPORTED model pass rather than requiring exact JSON quotations from a 1.7B model. If verification fails, raw retrieved excerpts are shown with evidence_only status; no rejected model draft is presented as fact. Provider errors, empty searches and disabled lookup are distinguished. Use Activity > Search diagnostics after enabling online permission; this sends the fixed public query Albert Einstein to configured providers. Model output budget increased to 320 tokens and /no_think moved to the user prompt. General web search still requires configured SearXNG. Source consistency is not a calibrated confidence score or independent fact verification.
+
+### Retrieval relevance correction
+General factual requests prefer entity-first encyclopedia searches and exclude academic abstracts unless the question indicates research/science intent. Cached academic documents no longer block ordinary lookups. Relevant sentence selection and entity-title ranking improve evidence quality. Academic research projects are unchanged.

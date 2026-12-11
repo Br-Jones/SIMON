@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 from .knowledge import terms
 from .evidence import numeric_claims
-from .providers import registry,public_queries
+from .providers import registry,public_queries,academic_question
 import httpx
 MAX_SOURCES=4
 def parse_json(raw):
@@ -14,16 +14,38 @@ def parse_json(raw):
     return json.loads(raw)
 def normalized(s):
     return " ".join(s.casefold().split())
+def relevant_passage(question,body):
+    wanted=set(terms(question))
+    measurement=bool(re.search(r"\b(?:how tall|how high|height|elevation)\b",question,re.I))
+    sentences=re.split(r"(?<=[.!?])\s+|\n",body)
+    if len(sentences)<2:return body[:650]
+    def score(s):
+        points=len(wanted & set(terms(s)))
+        if measurement and re.search(r"\d[\d,.]*\s*(?:m\b|metres?|meters?|feet|ft\b)",s,re.I):points+=7
+        return points
+    best=max(range(len(sentences)),key=lambda i:score(sentences[i]))
+    if len(body)<=650:return body
+    return " ".join(sentences[max(0,best-1):best+2])[:650] or body[:650]
+
 def rank(question,docs):
     wanted=set(terms(question));unique={}
+    queries=public_queries(question)
+    entity=normalized(queries[0]) if queries else ""
+    academic=academic_question(question)
     for d in docs:
-        body=d.get("excerpt") or d.get("text") or d.get("body","")
+        body=d.get("body") or d.get("text") or d.get("excerpt","")
         if not body or not d.get("title"):continue
+        provider=d.get("provider","")
+        if not academic and provider in {"OpenAlex","Crossref"}:continue
         title=set(terms(d["title"])); overlap=wanted & set(terms(body))
         score=3*len(wanted&title)+len(overlap)
         if not score:continue
+        if entity and normalized(d["title"])==entity:score+=20
+        if provider=="Wikipedia":score+=5
+        if provider=="manual":score+=5
+        if provider=="Wikidata":score-=2
         key=d.get("url") or d["title"]
-        item={**d,"text":body,"score":score}
+        item={**d,"text":relevant_passage(question,body),"score":score}
         if key not in unique or score>unique[key]["score"]:unique[key]=item
     return sorted(unique.values(),key=lambda d:d["score"],reverse=True)[:MAX_SOURCES]
 def bundle(docs):
@@ -54,7 +76,7 @@ def research(question,public_question,local_docs,generate,allowed,mode="adaptive
         if not allowed() or q in seen_queries:return
         seen_queries.add(q)
         # All providers are registered functions, not model-generated URLs.
-        chosen=list(providers.items())
+        chosen=[(name,fn) for name,fn in providers.items() if academic_question(question) or name not in {"OpenAlex","Crossref"}]
         def call(entry):
             name,fn=entry
             if not allowed():return []
@@ -102,7 +124,7 @@ def research(question,public_question,local_docs,generate,allowed,mode="adaptive
             except Exception as e:
                 trace("model_failed","local model",error_detail(e))
             # Raw excerpts remain available even if the model fails or rejects its draft.
-            if fallback is None:fallback=docs
+            fallback=docs
         if attempt+1<attempts and queries:
             trace("retry","agent","Expanding evidence")
             retrieve(queries[-1])
