@@ -27,7 +27,7 @@ def norm(s):
     s=re.sub(r"\b(?:"+"|".join(words)+r")\b",lambda m:str(words.index(m.group())),s)
     s=re.sub(r"\b(?:metres|meters|metre|meter)\b","m",s)
     s=re.sub(r"\b(?:kilometres|kilometers|kilometre|kilometer)\b","km",s)
-    return re.sub(r"[\s.,]+","",s).strip()
+    return re.sub(r"[\s,]+","",s).strip()
 def answer_kind(q):
     if re.match(r"\s*when\b",q,re.I):return "date"
     if re.match(r"\s*how (?:many|much|tall|far|fast|long|high|heavy|old|wide)\b",q,re.I) or re.search(r"\b(?:speed|distance|height|population)\b",q,re.I):return "quantity"
@@ -41,7 +41,7 @@ def parse_fact(raw,blocks):
         i=obj["passage"];value=obj["value"]
         if type(i)!=int or not 1<=i<=len(blocks) or not isinstance(value,str):return None
         value=value.strip()
-        if not 1<=len(value)<=220 or norm(value) not in norm(blocks[i-1]):return None
+        if not 1<=len(value)<=220 or not norm(value) or norm(value) not in norm(blocks[i-1]):return None
         return value,blocks[i-1]
     except (ValueError,TypeError,KeyError):return None
 def extract_fact(q,doc,generate,trace):
