@@ -1,0 +1,8 @@
+services:
+  searxng:
+    image: searxng/searxng:latest
+    ports:
+      - "127.0.0.1:8082:8080"
+    volumes:
+      - ./config:/etc/searxng:rw
+    restart: unless-stopped
