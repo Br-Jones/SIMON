@@ -17,15 +17,26 @@ def target(url):
     return u
 class Reader(HTMLParser):
     def __init__(self):
-        super().__init__(convert_charrefs=True);self.skip=0;self.parts=[]
+        super().__init__(convert_charrefs=True);self.skip=0;self.parts=[];self.main=[];self.focus=0
     def handle_starttag(self,tag,attrs):
         if tag in ("script","style","nav","footer","header","aside","noscript","svg","form"):self.skip+=1
-        if tag in ("p","article","section","h1","h2","h3","li","br","tr"):self.parts.append("\n")
+        if tag in ("article","main") and not self.skip:self.focus+=1
+        if tag in ("p","article","main","section","div","h1","h2","h3","li","br","tr","td") and not self.skip:
+            self.parts.append("\n")
+            if self.focus:self.main.append("\n")
     def handle_endtag(self,tag):
         if tag in ("script","style","nav","footer","header","aside","noscript","svg","form") and self.skip:self.skip-=1
-        if tag in ("p","li","h1","h2","h3","tr"):self.parts.append("\n")
+        if tag in ("p","li","h1","h2","h3","tr","td","div") and not self.skip:
+            self.parts.append("\n")
+            if self.focus:self.main.append("\n")
+        if tag in ("article","main") and self.focus and not self.skip:self.focus-=1
     def handle_data(self,data):
-        if not self.skip:self.parts.append(data)
+        if not self.skip:
+            self.parts.append(data)
+            if self.focus:self.main.append(data)
+    def text(self):
+        focused="".join(self.main).strip()
+        return focused if len(focused)>300 else "".join(self.parts)
 def read_page(url,allowed):
     # No cookies, proxy credentials, scripts or arbitrary ports. Revalidate redirects.
     for _ in range(3):
@@ -54,7 +65,7 @@ def read_page(url,allowed):
             try:body=raw.decode(charset[1] if charset else "utf-8",errors="replace")
             except LookupError:body=raw.decode("utf-8",errors="replace")
             if "text/html" in content:
-                parser=Reader();parser.feed(body);body="".join(parser.parts)
+                parser=Reader();parser.feed(body);body=parser.text()
             return re.sub(r"[ \t\r]+"," ",re.sub(r"\n\s*\n","\n",body)).strip()[:50000]
         finally:conn.close()
     raise ValueError("Too many redirects")
