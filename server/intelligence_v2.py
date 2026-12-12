@@ -26,7 +26,7 @@ def passage(question,body):
 def numbered_passages(question,body):
     # Select actual source text in Python; the model only selects an identifier.
     # Avoid splitting initials (J. R. R. Tolkien), abbreviations and decimal values.
-    blocks=re.split(r"(?<=[!?])\s+|(?<!\b[A-Z])(?<!\bMr)(?<!\bDr)(?<=\.)\s+(?=[A-Z])|\n+",body)
+    blocks=re.split(r"(?<=[!?])\s+|(?<!\b[A-Z]\.)(?<!\bMr\.)(?<!\bDr\.)(?<=\.)\s+(?=[A-Z])|\n+",body)
     blocks=[clean(x) for x in blocks if clean(x)]
     windows=[]
     for i,block in enumerate(blocks):
