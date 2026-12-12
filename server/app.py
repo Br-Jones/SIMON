@@ -17,6 +17,7 @@ from .agent import research, error_detail
 from .intelligence_v2 import research_v2
 from .intelligence_v3 import research_v3
 from .intelligence_simple import research_simple
+from .intelligence_hybrid import research_hybrid
 from .benchmark import CASES,grade
 from .providers import registry
 from .lan import access, private_ipv4
@@ -34,7 +35,7 @@ with closing(sqlite3.connect(DB)) as db:
 library=Library(DATA/"knowledge.db")
 projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.8.1")
+app=FastAPI(title="SIMON",version="0.8.2")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -45,7 +46,7 @@ class Query(BaseModel):
     history:list[dict[str,str]]=Field(default_factory=list,max_length=8)
     mode:str=Field(default='adaptive',pattern='^(fast|adaptive|deep)$')
     auto_lookup:bool=True
-    engine:str=Field(default="simple",pattern="^(simple|v3|v2|legacy)$")
+    engine:str=Field(default="hybrid",pattern="^(hybrid|simple|v3|v2|legacy)$")
     max_sources:int=Field(default=5,ge=1,le=10)
     max_rounds:int=Field(default=2,ge=1,le=3)
     request_id:str=Field(default="",max_length=64)
@@ -90,7 +91,7 @@ async def local_only(request:Request,call_next):
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.8.1","providers":list(registry()),"lan_enabled":LAN_ENABLED,"lan_password_required":LAN_ENABLED and not LAN_NO_PASSWORD}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.8.2","providers":list(registry()),"lan_enabled":LAN_ENABLED,"lan_password_required":LAN_ENABLED and not LAN_NO_PASSWORD,"neural_retrieval_configured":bool(os.getenv("SIMON_RETRIEVAL_PYTHON"))}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
@@ -277,7 +278,7 @@ def chat(q:Query):
                 skill="research";verification="local_tool"
             except Exception:answer="I couldn't queue research. Enable internet access and provide a public topic."
         elif explicit or factual(text) or text.lower().startswith(("what about ","and ","how about ")):
-            skill="research_simple" if q.engine=="simple" else "research_v3" if q.engine=="v3" else "research_v2" if q.engine=="v2" else "research_agent"
+            skill="research_hybrid" if q.engine=="hybrid" else "research_simple" if q.engine=="simple" else "research_v3" if q.engine=="v3" else "research_v2" if q.engine=="v2" else "research_agent"
             resolved=resolve_question(text,q.history)
             local_docs=library.search(resolved[:400],6)
             def trace(stage,provider,detail):
@@ -288,7 +289,9 @@ def chat(q:Query):
             # Outbound searches are derived from current question only, never rewritten private history.
             permission=lambda: internet_allowed() and (explicit or q.auto_lookup)
             try:
-                if q.engine=="simple":
+                if q.engine=="hybrid":
+                    answer,verification,sources,collected=research_hybrid(resolved,text,local_docs,lambda t,h,c="":llm(t,h,c,task_mode=True),permission,q.mode,trace,q.max_sources,q.max_rounds)
+                elif q.engine=="simple":
                     answer,verification,sources,collected=research_simple(resolved,text,local_docs,lambda t,h,c="":llm(t,h,c,task_mode=True),permission,q.mode,trace,q.max_sources,q.max_rounds)
                 elif q.engine=="v3":
                     answer,verification,sources,collected=research_v3(resolved,text,local_docs,llm,permission,q.mode,trace,q.max_sources,q.max_rounds)
@@ -312,7 +315,7 @@ def chat(q:Query):
 
 class BenchmarkInput(BaseModel):
     index:int=Field(ge=0,lt=len(CASES))
-    engine:str=Field(default="simple",pattern="^(simple|v3|v2|legacy)$")
+    engine:str=Field(default="hybrid",pattern="^(hybrid|simple|v3|v2|legacy)$")
     mode:str=Field(default="adaptive",pattern="^(fast|adaptive|deep)$")
     max_sources:int=Field(default=5,ge=1,le=10)
     max_rounds:int=Field(default=2,ge=1,le=3)
@@ -325,4 +328,4 @@ def benchmark_one(body:BenchmarkInput):
     case=CASES[body.index]
     # The local GPU question must never be sent to public search.
     result=chat(Query(text=case[0],engine=body.engine,mode=body.mode,max_sources=body.max_sources,max_rounds=body.max_rounds,auto_lookup=body.index!=9))
-    return {**result,"question":case[0],"expected":case[2],"grade":grade(case,result),"version":"0.8.1"}
+    return {**result,"question":case[0],"expected":case[2],"grade":grade(case,result),"version":"0.8.2"}

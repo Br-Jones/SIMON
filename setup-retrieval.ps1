@@ -1,0 +1,14 @@
+param([string]$Device="cpu")
+$ErrorActionPreference="Stop"
+Set-Location $PSScriptRoot
+py -3.11 -m venv .retrieval-venv
+if ($LASTEXITCODE -ne 0) { throw "Could not create optional retrieval environment" }
+$python=(Resolve-Path ".retrieval-venv\Scripts\python.exe").Path
+& $python -m pip install "sentence-transformers>=3.4,<6"
+if ($LASTEXITCODE -ne 0) { throw "Optional neural dependencies failed to install" }
+$env:SIMON_RETRIEVAL_DEVICE=$Device
+& $python server/retrieval_worker.py --setup
+if ($LASTEXITCODE -ne 0) { throw "Neural smoke test failed. Keep using BM25; do not configure SIMON_RETRIEVAL_PYTHON." }
+Write-Host "Neural smoke test passed. Set in your SIMON startup shell:"
+Write-Host ('$env:SIMON_RETRIEVAL_PYTHON = "'+$python+'"')
+Write-Host ('$env:SIMON_RETRIEVAL_DEVICE = "'+$Device+'"')

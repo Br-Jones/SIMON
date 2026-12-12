@@ -12,3 +12,5 @@ voice/
 *.exe
 
 search/config/
+
+.retrieval-venv/
