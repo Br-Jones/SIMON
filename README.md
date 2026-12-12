@@ -75,3 +75,7 @@ V3 is default; V2 and Legacy remain selectable. V3 extracts a short answer value
 
 ## v0.8.0 simple two-agent QA
 Default engine is Simple; V2, V3 and Legacy remain available. Straightforward public questions are sent unchanged to SearXNG, no model planner. Python ranks prose passages; one local extraction call per source provides advisory plain text used to rank original source passages. No JSON or mandatory model verifier. The final local answer agent receives bounded original source passages, and numeric presence checking rejects unsupported numbers. Results use source_based, not verified, since this is not independent semantic validation. Main/article extraction and block boundaries improve web text; protected public-IP reader remains in place. No live model evaluation performed by development environment. Source limit is bounded, retries happen on weak retrieval, and cache fallback is title-filtered. Prior V3 failure baseline: 0/4 direct answers and 13.65s average. Research Inspector retains candidate text, extraction, actual selected evidence and final output.
+
+
+## Password-free LAN testing (v0.8.1)
+Add -NoPassword to start-lan.ps1 to skip the password prompt and HTTP Basic login for that run only. Normal launches still require authentication. Private-IP binding, host and origin checks remain enabled. Anyone on the reachable private network can use the API and access/change local knowledge in this mode; use only on a trusted isolated network, never port-forward it. /api/status reports lan_password_required.

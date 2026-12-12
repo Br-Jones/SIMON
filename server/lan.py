@@ -17,7 +17,7 @@ def valid_auth(header,password):
         return hmac.compare_digest(supplied,("simon:"+password).encode("utf-8"))
     except (ValueError,TypeError,binascii.Error):return False
 
-def access(client,host,origin,scheme,authority,authorization,lan,password,bind_ip):
+def access(client,host,origin,scheme,authority,authorization,lan,password,bind_ip,no_password=False):
     local_client=client in {"127.0.0.1","::1","testclient"}
     local_host=host in {"localhost","127.0.0.1","::1","testserver"}
     if not lan:
@@ -30,5 +30,5 @@ def access(client,host,origin,scheme,authority,authorization,lan,password,bind_i
             u=urlsplit(origin)
             if u.scheme!=scheme or u.netloc.lower()!=authority.lower() or u.path or u.query or u.fragment or u.username:return 403
         except ValueError:return 403
-    if lan and not valid_auth(authorization,password):return 401
+    if lan and not no_password and not valid_auth(authorization,password):return 401
     return 200

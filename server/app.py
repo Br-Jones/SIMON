@@ -34,7 +34,7 @@ with closing(sqlite3.connect(DB)) as db:
 library=Library(DATA/"knowledge.db")
 projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.8.0")
+app=FastAPI(title="SIMON",version="0.8.1")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -63,13 +63,14 @@ class Privacy(BaseModel):
 LAN_ENABLED=os.getenv("SIMON_LAN","0")=="1"
 LAN_IP=os.getenv("SIMON_LAN_IP","")
 LAN_PASSWORD=os.getenv("SIMON_LAN_PASSWORD","")
-if LAN_ENABLED and (not private_ipv4(LAN_IP) or len(LAN_PASSWORD)<16):
+LAN_NO_PASSWORD=os.getenv("SIMON_LAN_NO_PASSWORD","0")=="1"
+if LAN_ENABLED and (not private_ipv4(LAN_IP) or (not LAN_NO_PASSWORD and len(LAN_PASSWORD)<16)):
     raise RuntimeError("LAN mode requires a private IPv4 address and a password of at least 16 characters")
 @app.middleware("http")
 async def local_only(request:Request,call_next):
     from fastapi.responses import JSONResponse
     client=request.client.host if request.client else ""
-    code=access(client,request.url.hostname,request.headers.get("origin"),request.url.scheme,request.url.netloc,request.headers.get("authorization",""),LAN_ENABLED,LAN_PASSWORD,LAN_IP)
+    code=access(client,request.url.hostname,request.headers.get("origin"),request.url.scheme,request.url.netloc,request.headers.get("authorization",""),LAN_ENABLED,LAN_PASSWORD,LAN_IP,LAN_NO_PASSWORD)
     if code==401:
         return JSONResponse({"detail":"SIMON login required"},status_code=401,headers={"WWW-Authenticate":'Basic realm="SIMON", charset="UTF-8"',"Cache-Control":"no-store"})
     if code!=200:
@@ -89,7 +90,7 @@ async def local_only(request:Request,call_next):
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.8.0","providers":list(registry()),"lan_enabled":LAN_ENABLED}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.8.1","providers":list(registry()),"lan_enabled":LAN_ENABLED,"lan_password_required":LAN_ENABLED and not LAN_NO_PASSWORD}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
@@ -324,4 +325,4 @@ def benchmark_one(body:BenchmarkInput):
     case=CASES[body.index]
     # The local GPU question must never be sent to public search.
     result=chat(Query(text=case[0],engine=body.engine,mode=body.mode,max_sources=body.max_sources,max_rounds=body.max_rounds,auto_lookup=body.index!=9))
-    return {**result,"question":case[0],"expected":case[2],"grade":grade(case,result),"version":"0.8.0"}
+    return {**result,"question":case[0],"expected":case[2],"grade":grade(case,result),"version":"0.8.1"}
