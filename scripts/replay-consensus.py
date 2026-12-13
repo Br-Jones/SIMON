@@ -5,10 +5,17 @@ import json,sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from server.intelligence_consensus import consensus,context_for
+from server.intelligence_structured import structured_direct
 
 def main():
     rows=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
+    if isinstance(rows,dict):rows=rows["results"]
     for row in rows:
+        if row.get("replay"):
+            for s in row["replay"]:
+                result=structured_direct(s["spec"],s["ranked"],s["docs"]) or consensus(s["spec"],s["ranked"],s["docs"])
+                print(json.dumps({"question":s["question"],"direct":result[0] if result else None,"context":[line for _,line in context_for(s["ranked"],s["docs"])]},ensure_ascii=True))
+            continue
         events=[e for e in row.get("inspection",[]) if e.get("skill")=="consensus_replay"]
         for e in events:
             try:

@@ -20,7 +20,8 @@ from .intelligence_simple import research_simple
 from .intelligence_hybrid import research_hybrid
 from .intelligence_adaptive import research_adaptive
 from .intelligence_consensus import research_consensus
-from .benchmark import CASES,grade
+from .intelligence_structured import research_structured
+from .benchmark import CASES,grade,EXPANDED,expanded_grade
 from .providers import registry
 from .lan import access, private_ipv4
 from . import transcription
@@ -37,7 +38,7 @@ with closing(sqlite3.connect(DB)) as db:
 library=Library(DATA/"knowledge.db")
 projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.9.1")
+app=FastAPI(title="SIMON",version="0.9.2")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -48,7 +49,7 @@ class Query(BaseModel):
     history:list[dict[str,str]]=Field(default_factory=list,max_length=8)
     mode:str=Field(default='adaptive',pattern='^(fast|adaptive|deep)$')
     auto_lookup:bool=True
-    engine:str=Field(default="consensus",pattern="^(consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
+    engine:str=Field(default="structured",pattern="^(structured|consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
     max_sources:int=Field(default=5,ge=1,le=10)
     max_rounds:int=Field(default=2,ge=1,le=3)
     request_id:str=Field(default="",max_length=64)
@@ -93,7 +94,7 @@ async def local_only(request:Request,call_next):
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.9.1","providers":list(registry()),"lan_enabled":LAN_ENABLED,"lan_password_required":LAN_ENABLED and not LAN_NO_PASSWORD,"neural_retrieval_configured":bool(os.getenv("SIMON_RETRIEVAL_PYTHON"))}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.9.2","providers":list(registry()),"lan_enabled":LAN_ENABLED,"lan_password_required":LAN_ENABLED and not LAN_NO_PASSWORD,"neural_retrieval_configured":bool(os.getenv("SIMON_RETRIEVAL_PYTHON"))}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
@@ -243,7 +244,7 @@ def evidence_bundle(docs):
 
 @app.post("/api/chat")
 def chat(q:Query):
-    inspection=[]
+    inspection=[]; replay=[]
     start=time.perf_counter(); text=q.text.strip(); source=None; sources=[]; verification='unverified'; result=route(text)
     if result:
         skill,answer,payload=result
@@ -280,9 +281,16 @@ def chat(q:Query):
                 skill="research";verification="local_tool"
             except Exception:answer="I couldn't queue research. Enable internet access and provide a public topic."
         elif explicit or factual(text) or text.lower().startswith(("what about ","and ","how about ")):
-            skill="research_consensus" if q.engine=="consensus" else "research_adaptive" if q.engine=="adaptive" else "research_hybrid" if q.engine=="hybrid" else "research_simple" if q.engine=="simple" else "research_v3" if q.engine=="v3" else "research_v2" if q.engine=="v2" else "research_agent"
+            skill="research_structured" if q.engine=="structured" else "research_consensus" if q.engine=="consensus" else "research_adaptive" if q.engine=="adaptive" else "research_hybrid" if q.engine=="hybrid" else "research_simple" if q.engine=="simple" else "research_v3" if q.engine=="v3" else "research_v2" if q.engine=="v2" else "research_agent"
             resolved=resolve_question(text,q.history)
             local_docs=library.search(resolved[:400],6)
+            if q.engine=="structured":
+                # Expand only locally; nothing from this query is sent outside.
+                from .intelligence_structured import ALIASES, tokens
+                extra=" ".join(sorted(a for k,aliases in ALIASES.items() if k in tokens(resolved) for a in aliases))
+                if extra:
+                    existing={d["id"] for d in local_docs}
+                    local_docs.extend(d for d in library.search((resolved+" "+extra)[:400],12) if d["id"] not in existing)
             def trace(stage,provider,detail):
                 with lock:
                     entry={"skill":stage,"provider":provider,"query":str(detail)[:4000],"ms":round((time.perf_counter()-start)*1000),"request_id":q.request_id}
@@ -291,7 +299,9 @@ def chat(q:Query):
             # Outbound searches are derived from current question only, never rewritten private history.
             permission=lambda: internet_allowed() and (explicit or q.auto_lookup)
             try:
-                if q.engine=="consensus":
+                if q.engine=="structured":
+                    answer,verification,sources,collected=research_structured(resolved,text,local_docs,lambda t,h,c="":llm(t,h,c,task_mode=True),permission,q.mode,trace,q.max_sources,q.max_rounds,snapshot=replay.append)
+                elif q.engine=="consensus":
                     answer,verification,sources,collected=research_consensus(resolved,text,local_docs,lambda t,h,c="":llm(t,h,c,task_mode=True),permission,q.mode,trace,q.max_sources,q.max_rounds)
                 elif q.engine=="adaptive":
                     answer,verification,sources,collected=research_adaptive(resolved,text,local_docs,lambda t,h,c="":llm(t,h,c,task_mode=True),permission,q.mode,trace,q.max_sources,q.max_rounds)
@@ -317,11 +327,41 @@ def chat(q:Query):
             except Exception:answer="The local AI engine is unavailable. Local tools still work."
     elapsed=round((time.perf_counter()-start)*1000)
     with lock: events.appendleft({"skill":skill+" / "+verification,"ms":elapsed})
-    return {"inspection":inspection,"answer":answer,"skill":skill,"ms":elapsed,"verification":verification,"sources":sources,"source":source and {"title":source["title"],"url":source["url"]}}
+    return {"inspection":inspection,"replay":replay,"answer":answer,"skill":skill,"ms":elapsed,"verification":verification,"sources":sources,"source":source and {"title":source["title"],"url":source["url"]}}
 
 class BenchmarkInput(BaseModel):
-    index:int=Field(ge=0,lt=len(CASES))
-    engine:str=Field(default="consensus",pattern="^(consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
+    index:int=Field(ge=0,lt=len(EXPANDED))
+    suite:str=Field(default='quick',pattern='^(quick|expanded)
+    engine:str=Field(default="structured",pattern="^(structured|consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
+    mode:str=Field(default="adaptive",pattern="^(fast|adaptive|deep)$")
+    max_sources:int=Field(default=5,ge=1,le=10)
+    max_rounds:int=Field(default=2,ge=1,le=3)
+@app.get("/api/benchmark")
+def benchmark_cases(suite:str="quick"):
+    cases=EXPANDED if suite=="expanded" else CASES
+    return [{"question":c[0],"expected":c[2]} for c in cases]
+@app.post("/api/benchmark")
+def benchmark_one(body:BenchmarkInput):
+    if not internet_allowed():raise HTTPException(403,"Enable online permission for benchmark")
+    cases=EXPANDED if body.suite=="expanded" else CASES
+    if body.index>=len(cases):raise HTTPException(400,"Invalid benchmark index")
+    case=cases[body.index]
+    private=(case[3]=="private") if body.suite=="expanded" else body.index==9
+    if body.suite=="expanded" and private:
+        # Synthetic private fixture exists only during this request; no library mutation.
+        fixture={"title":"Benchmark fixture system specifications","provider":"manual","url":"","body":"The benchmark fixture project code is CEDAR-482. The benchmark fixture graphics card is an NVIDIA RTX 3070. The benchmark fixture processor is an AMD Ryzen 5600. The benchmark fixture memory capacity is 32 GB. The benchmark fixture storage capacity is 2 TB."}
+        inspection=[];replay=[];start=time.perf_counter()
+        def trace(stage,provider,detail):
+            inspection.append({"skill":stage,"provider":provider,"query":str(detail)[:4000],"ms":round((time.perf_counter()-start)*1000)})
+        # Fixture checks intentionally use structured engine regardless of selected legacy engine.
+        answer,verification,sources,_=research_structured(case[0],case[0],[fixture],lambda t,h,c="":llm(t,h,c,task_mode=True),lambda:False,body.mode,trace,body.max_sources,body.max_rounds,snapshot=replay.append)
+        result={"answer":answer,"verification":verification,"sources":sources,"inspection":inspection,"replay":replay,"skill":"research_structured_fixture","ms":round((time.perf_counter()-start)*1000)}
+    else:
+        result=chat(Query(text=case[0],engine=body.engine,mode=body.mode,max_sources=body.max_sources,max_rounds=body.max_rounds,auto_lookup=not private))
+    score=expanded_grade(case,result) if body.suite=="expanded" else grade(case,result)
+    return {**result,"question":case[0],"expected":case[2],"grade":score,"suite":body.suite,"category":case[3] if body.suite=="expanded" else "quick","version":"0.9.2"}
+)
+    engine:str=Field(default="structured",pattern="^(structured|consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
     mode:str=Field(default="adaptive",pattern="^(fast|adaptive|deep)$")
     max_sources:int=Field(default=5,ge=1,le=10)
     max_rounds:int=Field(default=2,ge=1,le=3)
@@ -334,4 +374,4 @@ def benchmark_one(body:BenchmarkInput):
     case=CASES[body.index]
     # The local GPU question must never be sent to public search.
     result=chat(Query(text=case[0],engine=body.engine,mode=body.mode,max_sources=body.max_sources,max_rounds=body.max_rounds,auto_lookup=body.index!=9))
-    return {**result,"question":case[0],"expected":case[2],"grade":grade(case,result),"version":"0.9.1"}
+    return {**result,"question":case[0],"expected":case[2],"grade":grade(case,result),"version":"0.9.2"}
