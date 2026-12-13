@@ -23,6 +23,8 @@ from .intelligence_consensus import research_consensus
 from .intelligence_structured import research_structured
 from .intelligence_semantic import research_semantic
 from .intelligence_stable import research_stable,provider_health
+from .intelligence_qa import research_qa
+from .qa_client import status as qa_status
 from .benchmark import CASES,grade,EXPANDED,expanded_grade,normalized_grade
 from .providers import registry
 from .lan import access, private_ipv4
@@ -40,7 +42,7 @@ with closing(sqlite3.connect(DB)) as db:
 library=Library(DATA/"knowledge.db")
 projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.9.4")
+app=FastAPI(title="SIMON",version="0.9.5")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -51,7 +53,7 @@ class Query(BaseModel):
     history:list[dict[str,str]]=Field(default_factory=list,max_length=8)
     mode:str=Field(default='adaptive',pattern='^(fast|adaptive|deep)$')
     auto_lookup:bool=True
-    engine:str=Field(default="stable",pattern="^(stable|semantic|structured|consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
+    engine:str=Field(default="qa",pattern="^(qa|stable|semantic|structured|consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
     max_sources:int=Field(default=5,ge=1,le=10)
     max_rounds:int=Field(default=2,ge=1,le=3)
     request_id:str=Field(default="",max_length=64)
@@ -96,7 +98,7 @@ async def local_only(request:Request,call_next):
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.9.4","providers":list(registry()),"lan_enabled":LAN_ENABLED,"lan_password_required":LAN_ENABLED and not LAN_NO_PASSWORD,"neural_retrieval_configured":bool(os.getenv("SIMON_RETRIEVAL_PYTHON"))}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.9.5","providers":list(registry()),"lan_enabled":LAN_ENABLED,"lan_password_required":LAN_ENABLED and not LAN_NO_PASSWORD,"neural_retrieval_configured":bool(os.getenv("SIMON_RETRIEVAL_PYTHON"))}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
@@ -283,10 +285,10 @@ def chat(q:Query):
                 skill="research";verification="local_tool"
             except Exception:answer="I couldn't queue research. Enable internet access and provide a public topic."
         elif explicit or factual(text) or text.lower().startswith(("what about ","and ","how about ")):
-            skill="research_stable" if q.engine=="stable" else "research_semantic" if q.engine=="semantic" else "research_structured" if q.engine=="structured" else "research_consensus" if q.engine=="consensus" else "research_adaptive" if q.engine=="adaptive" else "research_hybrid" if q.engine=="hybrid" else "research_simple" if q.engine=="simple" else "research_v3" if q.engine=="v3" else "research_v2" if q.engine=="v2" else "research_agent"
+            skill="research_qa" if q.engine=="qa" else "research_stable" if q.engine=="stable" else "research_semantic" if q.engine=="semantic" else "research_structured" if q.engine=="structured" else "research_consensus" if q.engine=="consensus" else "research_adaptive" if q.engine=="adaptive" else "research_hybrid" if q.engine=="hybrid" else "research_simple" if q.engine=="simple" else "research_v3" if q.engine=="v3" else "research_v2" if q.engine=="v2" else "research_agent"
             resolved=resolve_question(text,q.history)
             local_docs=library.search(resolved[:400],6)
-            if q.engine in {"stable","semantic","structured"}:
+            if q.engine in {"qa","stable","semantic","structured"}:
                 # Expand only locally; nothing from this query is sent outside.
                 from .intelligence_structured import ALIASES, tokens
                 extra=" ".join(sorted(a for k,aliases in ALIASES.items() if k in tokens(resolved) for a in aliases))
@@ -301,7 +303,9 @@ def chat(q:Query):
             # Outbound searches are derived from current question only, never rewritten private history.
             permission=lambda: internet_allowed() and (explicit or q.auto_lookup)
             try:
-                if q.engine=="stable":
+                if q.engine=="qa":
+                    answer,verification,sources,collected=research_qa(resolved,text,local_docs,lambda t,h,c="":llm(t,h,c,task_mode=True),permission,q.mode,trace,q.max_sources,q.max_rounds,snapshot=replay.append)
+                elif q.engine=="stable":
                     answer,verification,sources,collected=research_stable(resolved,text,local_docs,lambda t,h,c="":llm(t,h,c,task_mode=True),permission,q.mode,trace,q.max_sources,q.max_rounds,snapshot=replay.append)
                 elif q.engine=="semantic":
                     answer,verification,sources,collected=research_semantic(resolved,text,local_docs,lambda t,h,c="":llm(t,h,c,task_mode=True),permission,q.mode,trace,q.max_sources,q.max_rounds,snapshot=replay.append)
@@ -338,7 +342,7 @@ def chat(q:Query):
 class BenchmarkInput(BaseModel):
     index:int=Field(ge=0,lt=len(EXPANDED))
     suite:str=Field(default='quick',pattern='^(quick|expanded)$')
-    engine:str=Field(default="stable",pattern="^(stable|semantic|structured|consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
+    engine:str=Field(default="qa",pattern="^(qa|stable|semantic|structured|consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
     mode:str=Field(default="adaptive",pattern="^(fast|adaptive|deep)$")
     max_sources:int=Field(default=5,ge=1,le=10)
     max_rounds:int=Field(default=2,ge=1,le=3)
@@ -360,14 +364,14 @@ def benchmark_one(body:BenchmarkInput):
         def trace(stage,provider,detail):
             inspection.append({"skill":stage,"provider":provider,"query":str(detail)[:4000],"ms":round((time.perf_counter()-start)*1000)})
         # Fixture checks intentionally use structured engine regardless of selected legacy engine.
-        engine=research_stable if body.engine=="stable" else research_semantic if body.engine=="semantic" else research_structured
+        engine=research_qa if body.engine=="qa" else research_stable if body.engine=="stable" else research_semantic if body.engine=="semantic" else research_structured
         answer,verification,sources,_=engine(case[0],case[0],[fixture],lambda t,h,c="":llm(t,h,c,task_mode=True),lambda:False,body.mode,trace,body.max_sources,body.max_rounds,snapshot=replay.append)
         result={"answer":answer,"verification":verification,"sources":sources,"inspection":inspection,"replay":replay,"skill":"research_structured_fixture","ms":round((time.perf_counter()-start)*1000)}
     else:
         result=chat(Query(text=case[0],engine=body.engine,mode=body.mode,max_sources=body.max_sources,max_rounds=body.max_rounds,auto_lookup=not private))
     score=expanded_grade(case,result) if body.suite=="expanded" else grade(case,result)
-    return {**result,"question":case[0],"expected":case[2],"grade":score,"normalized_grade":normalized_grade(case,result,score),"suite":body.suite,"category":case[3] if body.suite=="expanded" else "quick","version":"0.9.4"}
+    return {**result,"question":case[0],"expected":case[2],"grade":score,"normalized_grade":normalized_grade(case,result,score),"suite":body.suite,"category":case[3] if body.suite=="expanded" else "quick","version":"0.9.5"}
 
 @app.get("/api/research/health")
 def research_health():
-    return provider_health()
+    return {**provider_health(),"local_qa":qa_status()}

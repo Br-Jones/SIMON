@@ -103,3 +103,7 @@ Adds role-specific parsing and qualifier separation, explicit enumeration extrac
 
 ## v0.9.4 Stable Evidence
 Consolidated retrieval with explicit provider health, bounded cooldowns on errors, multiple encyclopedia candidates, verified page reads, limited Wikidata exact-entity property lookup, extractive answer spans and local semantic review. Previous engines remain selectable. `/api/research/health` reports in-process provider health. No new packages or paid APIs. Structured graph facts are attributed, not guaranteed correct. Model review is heuristic; the live benchmark remains necessary. Keep SearXNG configured with functioning upstream engines. Never commit local search settings or secrets.
+
+
+## v0.9.5 Specialized QA
+Optional persistent local MiniLM cross-encoder and deepset/minilm-uncased-squad2 reader. Run `./setup-retrieval.ps1 -Device cpu` and set the environment variables it prints in the same PowerShell session that starts SIMON. The setup downloads models; inference is offline. On old non-AVX CPUs or unsupported CUDA versions, setup may fail; the engine falls back explicitly to lexical retrieval and Qwen. The worker is reused across queries, not reloaded for each request. Deterministic count/measurement consensus is restored, numeric word normalization and entity ranking improved, answer echo rejected, mandatory Qwen self-veto removed. Model-assisted answers are labeled source_based. This is not a validated 95% accuracy release. `/api/research/health` includes worker configuration and running state.
