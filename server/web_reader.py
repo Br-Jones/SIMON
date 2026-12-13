@@ -17,16 +17,22 @@ def target(url):
     return u
 class Reader(HTMLParser):
     def __init__(self):
-        super().__init__(convert_charrefs=True);self.skip=0;self.parts=[];self.main=[];self.focus=0
+        super().__init__(convert_charrefs=True);self.skip=0;self.parts=[];self.main=[];self.focus=0;self.cell_count=0
     def handle_starttag(self,tag,attrs):
         if tag in ("script","style","nav","footer","header","aside","noscript","svg","form"):self.skip+=1
         if tag in ("article","main") and not self.skip:self.focus+=1
-        if tag in ("p","article","main","section","div","h1","h2","h3","li","br","tr","td") and not self.skip:
+        if tag=="tr":self.cell_count=0
+        if tag in ("td","th") and not self.skip:
+            if self.cell_count:
+                self.parts.append(" | ")
+                if self.focus:self.main.append(" | ")
+            self.cell_count+=1
+        if tag in ("p","article","main","section","div","h1","h2","h3","li","br","tr") and not self.skip:
             self.parts.append("\n")
             if self.focus:self.main.append("\n")
     def handle_endtag(self,tag):
         if tag in ("script","style","nav","footer","header","aside","noscript","svg","form") and self.skip:self.skip-=1
-        if tag in ("p","li","h1","h2","h3","tr","td","div") and not self.skip:
+        if tag in ("p","li","h1","h2","h3","tr","div") and not self.skip:
             self.parts.append("\n")
             if self.focus:self.main.append("\n")
         if tag in ("article","main") and self.focus and not self.skip:self.focus-=1
