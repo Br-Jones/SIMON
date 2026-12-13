@@ -41,6 +41,7 @@ def fmt(n):
 
 ALIASES = {"feet":"foot","inches":"inch","cups":"cup","ounces":"fluid_ounce","ounce":"fluid_ounce","fluid ounces":"fluid_ounce","fluid ounce":"fluid_ounce","gallons":"gallon","quarts":"quart","tablespoons":"tablespoon","teaspoons":"teaspoon"}
 ALLOWED = {"inch","inches","foot","feet","yard","yards","mile","miles","meter","meters","centimeter","centimeters","millimeter","millimeters","kilometer","kilometers","cup","cups","gallon","gallons","quart","quarts","liter","liters","milliliter","milliliters","teaspoon","teaspoons","tablespoon","tablespoons","fluid ounce","fluid ounces","ounce","ounces","kilogram","kilograms","gram","grams","pound","pounds"}
+ALLOWED.update({"second","seconds","minute","minutes","hour","hours","day","days","week","weeks"})
 NUM = r"(-?\d+(?:\.\d+)?)"
 UNIT = "("+"|".join(sorted(ALLOWED,key=len,reverse=True))+")"
 def route(text):
@@ -54,6 +55,7 @@ def route(text):
         seconds=sum(float(n)*({"h":3600,"m":60,"s":1}[u[0]]) for n,u in durations)
         if not 0<seconds<=604800: return ("timer","Please specify a timer between one second and seven days.",None)
         return ("timer",f"Timer set for {fmt(seconds)} seconds.",{"seconds":seconds})
+    t=re.sub(r"^(how many .+? (?:are )?in )an? ",lambda m:m[1]+"1 ",t)
     m=re.fullmatch(r"(?:how many )?"+UNIT+r" (?:are )?in "+NUM+r"\s*"+UNIT,t)
     if m: target,n,source=m.groups()
     else:

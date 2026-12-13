@@ -99,3 +99,7 @@ New `structured` engine preserves `consensus` as the prior baseline. Adds local 
 
 ## v0.9.3 Semantic Evidence (experimental)
 Adds role-specific parsing and qualifier separation, explicit enumeration extraction, focused explanatory searches, rejection of browser challenge pages and passage IDs, and supplemental normalized benchmark grades alongside historical grades. Prior engines remain available. Replay applies the new extraction logic to existing ranked snapshots; it cannot reproduce retrieval or model generation. Relationship and membership checks remain heuristic. No new dependencies.
+
+
+## v0.9.4 Stable Evidence
+Consolidated retrieval with explicit provider health, bounded cooldowns on errors, multiple encyclopedia candidates, verified page reads, limited Wikidata exact-entity property lookup, extractive answer spans and local semantic review. Previous engines remain selectable. `/api/research/health` reports in-process provider health. No new packages or paid APIs. Structured graph facts are attributed, not guaranteed correct. Model review is heuristic; the live benchmark remains necessary. Keep SearXNG configured with functioning upstream engines. Never commit local search settings or secrets.

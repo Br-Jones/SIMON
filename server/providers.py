@@ -30,7 +30,7 @@ def websearch(q):
     u=urlsplit(base)
     if u.scheme not in ("http","https") or not u.hostname or u.username or u.password or u.query or u.fragment:raise ValueError("Invalid SearXNG URL")
     data=request(base+"/search",{"q":q,"format":"json"})
-    return [dict(title=clean(x.get("title")),text=clean(x.get("content")),url=x.get("url",""),provider="SearXNG snippet") for x in data.get("results",[])[:6] if x.get("content")]
+    return [dict(title=clean(x.get("title")),text=clean(x.get("content")),url=x.get("url",""),provider="SearXNG snippet") for x in data.get("results",[])[:12] if x.get("content")]
 def registry():
     return {"Wikipedia":lambda q:wikipedia(q,3),"Wikidata":wikidata,"OpenAlex":lambda q:openalex(q,3),"Crossref":crossref,**({"Web search":websearch} if os.getenv("SIMON_SEARXNG_URL") else {})}
 def public_queries(question):
