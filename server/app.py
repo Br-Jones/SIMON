@@ -331,8 +331,7 @@ def chat(q:Query):
 
 class BenchmarkInput(BaseModel):
     index:int=Field(ge=0,lt=len(EXPANDED))
-    suite:str=Field(default='quick',pattern='^(quick|expanded)
-    engine:str=Field(default="structured",pattern="^(structured|consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
+    suite:str=Field(default='quick',pattern='^(quick|expanded)    engine:str=Field(default="structured",pattern="^(structured|consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
     mode:str=Field(default="adaptive",pattern="^(fast|adaptive|deep)$")
     max_sources:int=Field(default=5,ge=1,le=10)
     max_rounds:int=Field(default=2,ge=1,le=3)
@@ -360,18 +359,3 @@ def benchmark_one(body:BenchmarkInput):
         result=chat(Query(text=case[0],engine=body.engine,mode=body.mode,max_sources=body.max_sources,max_rounds=body.max_rounds,auto_lookup=not private))
     score=expanded_grade(case,result) if body.suite=="expanded" else grade(case,result)
     return {**result,"question":case[0],"expected":case[2],"grade":score,"suite":body.suite,"category":case[3] if body.suite=="expanded" else "quick","version":"0.9.2"}
-)
-    engine:str=Field(default="structured",pattern="^(structured|consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
-    mode:str=Field(default="adaptive",pattern="^(fast|adaptive|deep)$")
-    max_sources:int=Field(default=5,ge=1,le=10)
-    max_rounds:int=Field(default=2,ge=1,le=3)
-@app.get("/api/benchmark")
-def benchmark_cases():
-    return [{"question":q,"expected":e} for q,_,e in CASES]
-@app.post("/api/benchmark")
-def benchmark_one(body:BenchmarkInput):
-    if not internet_allowed():raise HTTPException(403,"Enable online permission for benchmark")
-    case=CASES[body.index]
-    # The local GPU question must never be sent to public search.
-    result=chat(Query(text=case[0],engine=body.engine,mode=body.mode,max_sources=body.max_sources,max_rounds=body.max_rounds,auto_lookup=body.index!=9))
-    return {**result,"question":case[0],"expected":case[2],"grade":grade(case,result),"version":"0.9.2"}
