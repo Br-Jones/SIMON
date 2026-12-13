@@ -276,14 +276,26 @@ def research_qa(question,public_question,local_docs,generate,allowed,mode="adapt
         try:
             answer=generate(prompt+"\nQuestion: "+question,[],context).strip().strip('"')
             trace("stable_draft","agent",answer)
-            if not validate_candidate(s,answer,chosen):
-                trace("stable_retry","validation","No supported answer span");continue
-            # Preserve attribution to supporting passages only. This is source-based,
-            # not independently verified; no unconditional same-model veto.
-            spans=[x.strip() for x in answer.split(";")] if s["kind"]=="list" else [answer]
-            ids=list(dict.fromkeys(c["doc"] for c,_ in chosen if any(supported_span(x,c["text"]) for x in spans)))
-            if not ids:continue
-            return answer,"source_based",source_info([docs[i] for i in ids]),collected
+            # Diagnostic experiment: validation observes but never vetoes the draft.
+            # Keep original strict mode available via environment variable.
+            strict=os.getenv("SIMON_STRICT_VALIDATION","0")=="1"
+            try:
+                passed=validate_candidate(s,answer,chosen)
+                spans=[x.strip() for x in answer.split(";")] if s["kind"]=="list" else [answer]
+                ids=list(dict.fromkeys(c["doc"] for c,_ in chosen if any(supported_span(x,c["text"]) for x in spans)))
+            except Exception as exc:
+                passed=False;ids=[]
+                trace("validation_error","shadow",error_detail(exc))
+            passed=bool(passed and ids)
+            trace("validation_shadow","validation","PASS" if passed else "REJECT (would block in strict mode)")
+            if strict and not passed:continue
+            if not answer:continue
+            if passed:
+                return answer,"source_based",source_info([docs[i] for i in ids]),collected
+            # Retrieved context is not necessarily supporting evidence. Do not label
+            # the unvalidated draft source_checked or attach misleading citations.
+            trace("validation_bypassed","agent",answer)
+            return answer,"unvalidated",[],collected
         except Exception as exc:trace("stable_model_failed","agent",error_detail(exc))
     return ("I couldn't confirm a reliable answer from the available evidence." if chosen else "I couldn't find enough relevant evidence to answer that question.",
             "evidence_only" if chosen else "no_evidence",[],collected)

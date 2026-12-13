@@ -4,7 +4,7 @@ Set-Location $PSScriptRoot
 py -3.11 -m venv .retrieval-venv
 if ($LASTEXITCODE -ne 0) { throw "Could not create optional retrieval environment" }
 $python=(Resolve-Path ".retrieval-venv\Scripts\python.exe").Path
-& $python -m pip install "sentence-transformers>=3.4,<6"
+& $python -m pip install "numpy==1.26.4" "transformers==4.57.1" "sentence-transformers==5.1.2"
 if ($LASTEXITCODE -ne 0) { throw "Optional neural dependencies failed to install" }
 $env:SIMON_RETRIEVAL_DEVICE=$Device
 & $python server/retrieval_worker.py --setup

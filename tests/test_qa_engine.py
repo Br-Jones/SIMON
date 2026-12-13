@@ -28,3 +28,15 @@ class QATests(unittest.TestCase):
         self.assertEqual(answer,"George Washington")
         self.assertEqual(len(calls),1)
         self.assertEqual(verification,"source_based")
+
+    def test_shadow_returns_rejected_draft(self):
+        from unittest.mock import patch
+        docs=[{"title":"Ada Lovelace","text":"Ada Lovelace was an English mathematician known for her work on the Analytical Engine.","url":"https://example.org/ada","provider":"Web page"}]
+        draft="Ada Lovelace was an English mathematician who worked on the Analytical Engine."
+        events=[]
+        with patch.dict("os.environ",{"SIMON_STRICT_VALIDATION":"0"}),patch("server.intelligence_qa.infer",return_value=None):
+            answer,verification,sources,_=research_qa("Who was Ada Lovelace?","Who was Ada Lovelace?",[],lambda *a:draft,lambda:True,search=lambda *a:docs,trace=lambda *a:events.append(a))
+        self.assertEqual(answer,draft)
+        self.assertEqual(verification,"unvalidated")
+        self.assertEqual(sources,[])
+        self.assertTrue(any(x[0]=="validation_shadow" for x in events))
