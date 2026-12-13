@@ -634,3 +634,24 @@ def expanded_grade(case,result):
         # Distinct regex alternatives rather than one keyword; still not exhaustive truth checking.
         return "match" if len(set(x.casefold() for x in re.findall(pattern,answer,re.I)))>=3 else "review"
     return basic
+
+
+# Separate supplemental measurement/alias grade: historical scores remain comparable.
+def normalized_grade(case,result,legacy):
+    if legacy=="match" or result["verification"] not in {"source_based","source_extracted","source_checked","local_tool"}:return legacy
+    from .intelligence_consensus import measure
+    q,_,expected=case[:3]
+    targets={
+        "What is the diameter of Earth at the equator?":12756000,
+        "What is the approximate diameter of the Moon?":3474000,
+        "What is the average Earth-Moon distance, not the closest distance?":384400000,
+        "How far is the Moon from Earth?":384400000,
+    }
+    if q in targets:
+        vals=measure(result["answer"],"distance")
+        if len(vals)==1 and abs(float(vals[0][0])-targets[q])/targets[q]<=0.01:return "match"
+    if q=="Name three noble gases.":
+        aliases={"he":"helium","ne":"neon","ar":"argon","kr":"krypton","xe":"xenon","rn":"radon","og":"oganesson"}
+        items=[x.strip().casefold() for x in re.split(r"[,;]",result["answer"].strip("."))]
+        if len(set(aliases.get(x,x) for x in items))>=3 and all(aliases.get(x,x) in aliases.values() for x in items):return "match"
+    return legacy

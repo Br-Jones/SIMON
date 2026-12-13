@@ -95,3 +95,7 @@ New default `consensus` engine preserves v0.9.0 as `adaptive`. Removes unconditi
 
 ## v0.9.2 Structured Evidence (experimental)
 New `structured` engine preserves `consensus` as the prior baseline. Adds local hardware aliases, author-role checking and exact-title Wikipedia lookup, list-focused passage recovery, narrow count/date/author agreement, structured replay separate from truncated diagnostic traces, and optional expanded 100-question suite. Quick 12 remains unchanged. Expanded private tests use an ephemeral synthetic fixture through the structured engine, regardless of selected engine, and never enable internet permission. Scores are heuristic; ambiguity, explanations and conflicting facts need manual review. Replay uses ranked snapshots, not complete raw pages. Exports may contain private evidence. No new dependencies.
+
+
+## v0.9.3 Semantic Evidence (experimental)
+Adds role-specific parsing and qualifier separation, explicit enumeration extraction, focused explanatory searches, rejection of browser challenge pages and passage IDs, and supplemental normalized benchmark grades alongside historical grades. Prior engines remain available. Replay applies the new extraction logic to existing ranked snapshots; it cannot reproduce retrieval or model generation. Relationship and membership checks remain heuristic. No new dependencies.

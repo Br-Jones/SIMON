@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from server.intelligence_consensus import consensus,context_for
 from server.intelligence_structured import structured_direct
+from server.intelligence_semantic import semantic_direct,semantic_spec
 
 def main():
     rows=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
@@ -13,7 +14,8 @@ def main():
     for row in rows:
         if row.get("replay"):
             for s in row["replay"]:
-                result=structured_direct(s["spec"],s["ranked"],s["docs"]) or consensus(s["spec"],s["ranked"],s["docs"])
+                spec=semantic_spec(s["question"])
+                result=semantic_direct(spec,s["ranked"],s["docs"]) or consensus(spec,s["ranked"],s["docs"])
                 print(json.dumps({"question":s["question"],"direct":result[0] if result else None,"context":[line for _,line in context_for(s["ranked"],s["docs"])]},ensure_ascii=True))
             continue
         events=[e for e in row.get("inspection",[]) if e.get("skill")=="consensus_replay"]
