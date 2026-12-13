@@ -331,7 +331,8 @@ def chat(q:Query):
 
 class BenchmarkInput(BaseModel):
     index:int=Field(ge=0,lt=len(EXPANDED))
-    suite:str=Field(default='quick',pattern='^(quick|expanded)    engine:str=Field(default="structured",pattern="^(structured|consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
+    suite:str=Field(default='quick',pattern='^(quick|expanded)$')
+    engine:str=Field(default="structured",pattern="^(structured|consensus|adaptive|hybrid|simple|v3|v2|legacy)$")
     mode:str=Field(default="adaptive",pattern="^(fast|adaptive|deep)$")
     max_sources:int=Field(default=5,ge=1,le=10)
     max_rounds:int=Field(default=2,ge=1,le=3)
