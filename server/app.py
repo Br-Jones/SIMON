@@ -25,7 +25,7 @@ from .intelligence_semantic import research_semantic
 from .intelligence_stable import research_stable,provider_health
 from .intelligence_qa import research_qa
 from .qa_client import status as qa_status
-from .benchmark import CASES,grade,EXPANDED,expanded_grade,normalized_grade
+from .benchmark import CASES,grade,EXPANDED,expanded_grade,normalized_grade,answer_grade
 from .providers import registry
 from .lan import access, private_ipv4
 from . import transcription
@@ -42,7 +42,7 @@ with closing(sqlite3.connect(DB)) as db:
 library=Library(DATA/"knowledge.db")
 projects=Projects(DATA/"knowledge.db")
 research_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="research")
-app=FastAPI(title="SIMON",version="0.9.5")
+app=FastAPI(title="SIMON",version="0.9.6")
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
@@ -98,7 +98,7 @@ async def local_only(request:Request,call_next):
 def home(): return FileResponse(ROOT/"web"/"index.html")
 @app.get("/api/status")
 def status():
-    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.9.5","providers":list(registry()),"lan_enabled":LAN_ENABLED,"lan_password_required":LAN_ENABLED and not LAN_NO_PASSWORD,"neural_retrieval_configured":bool(os.getenv("SIMON_RETRIEVAL_PYTHON"))}
+    with lock: return {"online_lookup":online,"model":MODEL,"events":list(events),"version":"0.9.6","providers":list(registry()),"lan_enabled":LAN_ENABLED,"lan_password_required":LAN_ENABLED and not LAN_NO_PASSWORD,"neural_retrieval_configured":bool(os.getenv("SIMON_RETRIEVAL_PYTHON"))}
 @app.post("/api/privacy")
 def privacy(body:Privacy):
     global online
@@ -370,7 +370,7 @@ def benchmark_one(body:BenchmarkInput):
     else:
         result=chat(Query(text=case[0],engine=body.engine,mode=body.mode,max_sources=body.max_sources,max_rounds=body.max_rounds,auto_lookup=not private))
     score=expanded_grade(case,result) if body.suite=="expanded" else grade(case,result)
-    return {**result,"question":case[0],"expected":case[2],"grade":score,"normalized_grade":normalized_grade(case,result,score),"suite":body.suite,"category":case[3] if body.suite=="expanded" else "quick","version":"0.9.5"}
+    return {**result,"question":case[0],"expected":case[2],"grade":score,"answer_grade":answer_grade(case,result),"normalized_grade":normalized_grade(case,result,score),"suite":body.suite,"category":case[3] if body.suite=="expanded" else "quick","version":"0.9.6"}
 
 @app.get("/api/research/health")
 def research_health():

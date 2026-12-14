@@ -40,3 +40,47 @@ class QATests(unittest.TestCase):
         self.assertEqual(verification,"unvalidated")
         self.assertEqual(sources,[])
         self.assertTrue(any(x[0]=="validation_shadow" for x in events))
+
+
+    def test_context_keeps_neighboring_examples(self):
+        from server.intelligence_qa import full_context
+        docs=[{"title":"Local orchard varieties"}]
+        ranked=[{"doc":0,"id":"P1","score":20,"text":"The orchard grows several varieties.","context":"The orchard grows several varieties. Examples include Gala, Fuji, Honeycrisp and Braeburn."}]
+        chosen=full_context(ranked,docs)
+        self.assertIn("Honeycrisp",chosen[0][1])
+        self.assertIn("Braeburn",chosen[0][0]["text"])
+
+    def test_context_budget(self):
+        from server.intelligence_qa import full_context
+        docs=[{"title":"Orchard"}]
+        ranked=[{"doc":0,"id":"P1","score":20,"text":"Gala is an apple.","context":"Gala is an apple. "+"x"*500}]
+        chosen=full_context(ranked,docs,budget=60)
+        self.assertEqual(chosen[0][0]["text"],"Gala is an apple.")
+        self.assertLessEqual(sum(len(line)+1 for _,line in chosen),60)
+
+    def test_retry_unknown_with_same_evidence(self):
+        from unittest.mock import patch
+        docs=[{"title":"Ada Lovelace","text":"Ada Lovelace was an English mathematician known for her work on the Analytical Engine.","url":"https://example.org/ada","provider":"Web page"}]
+        calls=[];searches=[]
+        def generate(*args):
+            calls.append(args)
+            return "UNKNOWN" if len(calls)==1 else "Ada Lovelace was an English mathematician known for her work on the Analytical Engine."
+        def search(*args):
+            searches.append(args);return docs
+        with patch("server.intelligence_qa.infer",return_value=None):
+            answer,_,_,_=research_qa("Who was Ada Lovelace?","Who was Ada Lovelace?",[],generate,lambda:True,search=search)
+        self.assertIn("mathematician",answer)
+        self.assertEqual(len(calls),2)
+        self.assertEqual(len(searches),1)
+
+    def test_content_grade_independent(self):
+        from server.benchmark import CASES,grade,answer_grade
+        result={"answer":"Albert Einstein developed the theory of relativity.","verification":"unvalidated"}
+        self.assertEqual(grade(CASES[1],result),"incomplete")
+        self.assertEqual(answer_grade(CASES[1],result),"match")
+        self.assertEqual(answer_grade(CASES[1],{**result,"answer":"UNKNOWN"}),"incomplete")
+
+    def test_private_grade_detects_external_search(self):
+        from server.benchmark import answer_grade
+        case=["What is the fixture's code?","cedar","CEDAR","private"]
+        self.assertEqual(answer_grade(case,{"answer":"CEDAR","verification":"unvalidated","inspection":[{"skill":"consensus_search"}]}),"review")

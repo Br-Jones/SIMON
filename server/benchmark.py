@@ -655,3 +655,20 @@ def normalized_grade(case,result,legacy):
         items=[x.strip().casefold() for x in re.split(r"[,;]",result["answer"].strip("."))]
         if len(set(aliases.get(x,x) for x in items))>=3 and all(aliases.get(x,x) in aliases.values() for x in items):return "match"
     return legacy
+
+
+def answer_grade(case,result):
+    """Heuristic content match independent of source/verification status.
+    Never upgrade a keyword match to a claim of factual verification.
+    """
+    answer=result.get("answer","").strip()
+    category=case[3] if len(case)>3 else "quick"
+    abstained=bool(re.fullmatch(r"(?:unknown|(?:i )?(?:do not|don't) know)[.! ]*",answer,re.I) or re.search(r"couldn.t (?:find|confirm)|not enough (?:information|evidence)|cannot (?:determine|know|predict)|no (?:exact|verified) (?:count|number|answer)|impossible to (?:know|determine|predict|count)",answer,re.I))
+    if category=="private" and any(e.get("skill") in {"consensus_search","adaptive_search","simple_search","external_query","provider_result"} for e in result.get("inspection",[])):return "review"
+    if category=="unanswerable":return "match" if abstained else "review"
+    if not answer or abstained:return "incomplete"
+    if not re.search(case[1],answer,re.I):
+        return normalized_grade(case,{**result,"verification":"source_based"},"review")
+    if category=="lists" and len(set(x.casefold() for x in re.findall(case[1],answer,re.I)))<3:return "review"
+    if case[0]==CASES[4][0] and len(set(x.casefold() for x in re.findall(case[1],answer,re.I)))<2:return "review"
+    return "match"

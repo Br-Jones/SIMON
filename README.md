@@ -110,3 +110,6 @@ Optional persistent local MiniLM cross-encoder and deepset/minilm-uncased-squad2
 
 ### QA validation diagnostic experiment
 Specialized QA defaults to shadow validation: final Qwen drafts are returned even when the old span validator rejects them, with `unvalidated` status and no asserted supporting citations. The trace records `validation_shadow` and `validation_bypassed`. UNKNOWN is also returned as emitted so failures remain visible. Set `SIMON_STRICT_VALIDATION=1` before startup to restore blocking validation. Retrieval, privacy, structured facts and extractive consensus are unchanged. This is a diagnostic mode, not a reliability guarantee. Setup pins the dependency versions used successfully on the Windows server.
+
+## v0.9.6 — contextual answers and independent benchmark grading
+The QA engine preserves neighboring evidence in bounded context windows, uses natural grounded response prompts, and retries explicit abstentions locally before another public search. Private questions can use the local extractive reader but retain network isolation. Final validation stays non-blocking by default. Exports retain historical `grade` and `normalized_grade` and add `answer_grade` (heuristic content match, not verified truth); the dashboard counts answer matches separately. Private benchmark network checks remain active. No new dependencies.
