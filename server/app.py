@@ -156,8 +156,30 @@ def notification_dismiss(id:int):
     tasks.dismiss(id);return {"ok":True}
 @app.get("/api/home")
 def home_devices():
-    try:return {"devices":[{"alias":alias,"domain":entity.split(".")[0]} for alias,entity in home_bridge.aliases().items()]}
+    try:return {"devices":home_bridge.devices()}
     except (ValueError,RuntimeError) as e:return {"devices":[],"detail":str(e)}
+class HomeAction(BaseModel):
+    alias:str=Field(min_length=1,max_length=80)
+    action:str=Field(pattern="^(on|off|temperature)$")
+    value:float|None=None
+    unit:str|None=Field(default=None,pattern="^(f|c)$")
+
+@app.get("/api/home/state")
+def home_state(alias:str):
+    try:return home_bridge.details(alias)
+    except (ValueError,RuntimeError) as e:raise HTTPException(400,str(e))
+
+@app.post("/api/home/action")
+def home_action(body:HomeAction):
+    try:
+        if body.action=="temperature":
+            if body.value is None:raise ValueError("Temperature required")
+            result=home_bridge.temperature(body.alias,body.value,body.unit)
+        else:
+            result=home_bridge.switch(body.alias,body.action=="on")
+        return {"message":result}
+    except (ValueError,RuntimeError) as e:raise HTTPException(400,str(e))
+
 @app.get("/api/home/camera")
 def home_camera(alias:str):
     try:

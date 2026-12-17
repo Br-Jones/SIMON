@@ -211,3 +211,42 @@ Try "Set a timer for two minutes", "How much time is left on my timer?",
 "Cancel all timers". When several timers are present, a singular cancellation
 asks you to specify next, finished, or all rather than silently choosing one.
 With recent timer chat context, "How long is left?" and "Dismiss it" also work.
+
+### Web portal and existing kitchen dashboard integration
+
+The web portal now has dedicated Overview, Chat, Agent tasks, Local knowledge,
+Smart home, Timers, Benchmarks and Settings pages. Overview shows live task,
+timer, notification and visible-library counts. No extra JS build or external
+frontend service is needed. Navigation is responsive and works on a tablet or
+desktop. Benchmarks keep their existing engines, inspectable answers and export.
+
+If your earlier kitchen dashboard's **actual Python backend** is already running,
+SIMON can talk directly to its Kasa group endpoints and camera status endpoints.
+This avoids a second Kasa integration. Configure its base URL (the direct
+backend, or its existing /smarthome reverse proxy) and an explicit list of
+aliases mapping to backend group IDs; replace the examples with your real
+address and IDs:
+
+```powershell
+$env:SIMON_DASHBOARD_URL = "http://127.0.0.1:8001"
+$env:SIMON_DASHBOARD_DEVICES = '{"kitchen lights":"kasa.kitchen","entry camera":"dashboard_camera.cam1"}'
+.\start.ps1
+```
+
+The configured backend must be reachable from the SIMON server. Keep it on the
+trusted private network; the legacy backend's Kasa routes may not have their
+own authentication. SIMON requires its normal authenticated LAN mode for
+device access. No dashboard credentials, private settings, notes, local
+addresses or other archive data are copied into SIMON. Set your configuration
+locally. Both backend types may be used simultaneously, but their aliases must
+be unique. The existing dashboard reports a Kasa group as on if any member is
+on, so this is not a per-bulb health check; the bridge inherits its upstream
+status semantics. Camera status via the dashboard is reachability only (live
+view remains in the original portal). A configured Home Assistant camera can
+request a snapshot in SIMON. The earlier dashboard's thermostat component
+uses simulated state; SIMON only exposes real temperature data and controls via
+the configured Home Assistant bridge. No device readings are simulated.
+
+Use the Smart home page to see refreshed device states, switch lights directly,
+set supported thermostat targets in the native unit, and request supported
+camera snapshots. The same allowlisted integration is accessible via chat.

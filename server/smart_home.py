@@ -1,5 +1,6 @@
 """Narrow Home Assistant REST bridge. Only configured aliases are addressable."""
 import json
+import math
 import os
 import re
 import httpx
@@ -12,6 +13,9 @@ class Home:
         self.enabled=enabled
 
     def configured(self):
+        return bool(self.ha_configured() or os.getenv("SIMON_DASHBOARD_URL"))
+
+    def ha_configured(self):
         return bool(os.getenv("SIMON_HOME_URL") and os.getenv("SIMON_HOME_TOKEN"))
 
     def config(self):
@@ -31,8 +35,80 @@ class Home:
             aliases[normalized]=entity
         return base,token,aliases
 
+    def dashboard_config(self):
+        """Reuse the existing dashboard's Kasa group and camera status API."""
+        if not self.enabled:raise ValueError('Smart home requires password-protected LAN mode or localhost.')
+        base=os.getenv('SIMON_DASHBOARD_URL','').rstrip('/')
+        u=urlsplit(base)
+        if u.scheme not in {'http','https'} or not u.hostname or u.username or u.password or u.query or u.fragment:
+            raise ValueError('Invalid dashboard backend URL')
+        groups=json.loads(os.getenv('SIMON_DASHBOARD_DEVICES','{}'))
+        if not isinstance(groups,dict):raise ValueError('Invalid dashboard devices')
+        aliases={}
+        for alias,entity in groups.items():
+            if not isinstance(entity,str) or not re.fullmatch(r'(?:kasa|dashboard_camera)\.[a-zA-Z0-9_-]{1,64}',entity):
+                raise ValueError('Invalid dashboard group or camera ID')
+            name=alias.strip().lower()
+            if not name or len(name)>80:raise ValueError('Invalid alias')
+            aliases[name]=entity
+        return base,aliases
+
     def aliases(self):
-        return self.config()[2]
+        if not self.enabled:raise ValueError('Smart home requires password-protected LAN mode or localhost.')
+        aliases=self.config()[2] if self.ha_configured() else {}
+        if os.getenv('SIMON_DASHBOARD_URL'):
+            for name,entity in self.dashboard_config()[1].items():
+                if name in aliases:raise ValueError('Duplicate smart home alias across backends')
+                aliases[name]=entity
+        if not self.configured():raise ValueError('Configure Home Assistant or the existing dashboard backend first.')
+        return aliases
+
+    def dashboard_request(self,path,write=False):
+        base,_=self.dashboard_config()
+        try:
+            with httpx.Client(timeout=8,trust_env=False,follow_redirects=False) as client:
+                r=client.post(base+path) if write else client.get(base+path)
+                r.raise_for_status()
+                value=r.json()
+                if not isinstance(value,dict):raise ValueError('Invalid dashboard response')
+                return value
+        except (httpx.HTTPError,ValueError) as exc:
+            raise RuntimeError('Existing dashboard backend unavailable or returned invalid data.') from exc
+
+    @staticmethod
+    def domain(entity):
+        kind=entity.split('.')[0]
+        return {'kasa':'light','dashboard_camera':'camera'}.get(kind,kind)
+
+    def devices(self):
+        return [{'alias':name,'domain':self.domain(entity),
+                 'provider':'Kitchen dashboard' if entity.startswith(('kasa.','dashboard_camera.')) else 'Home Assistant',
+                 'snapshot':entity.startswith('camera.')} for name,entity in self.aliases().items()]
+
+    def details(self,alias):
+        entity=self.entity(alias)
+        kind,id=entity.split('.',1)
+        info={'alias':alias,'domain':self.domain(entity),'state':'unknown'}
+        if kind=='kasa':
+            result=self.dashboard_request('/kasa/'+id)
+            if type(result.get('is_on')) is not bool:raise RuntimeError('Dashboard did not return a light state.')
+            return {**info,'state':'on' if result['is_on'] else 'off'}
+        if kind=='dashboard_camera':
+            result=self.dashboard_request('/cameras/'+id+'/status')
+            if type(result.get('online')) is not bool:raise RuntimeError('Dashboard did not return a camera state.')
+            return {**info,'state':'online' if result['online'] else 'offline'}
+        result=self.request('/api/states/'+entity)
+        info['state']=str(result.get('state','unknown'))
+        if kind=='climate':
+            attrs=result.get('attributes',{})
+            native=self.request('/api/config').get('unit_system',{}).get('temperature')
+            def number(key):
+                v=attrs.get(key)
+                return v if type(v) in (float,int) and math.isfinite(v) else None
+            info.update(current=number('current_temperature'),target=number('temperature'),
+                        unit=native if native in {'°F','°C'} else None,
+                        controllable=info['state'] in {'heat','cool','auto'} and native in {'°F','°C'} and number('temperature') is not None)
+        return info
 
     def request(self,path,body=None,image=False):
         base,token,_=self.config()
@@ -62,6 +138,8 @@ class Home:
 
     def state(self,alias):
         entity=self.entity(alias)
+        if entity.startswith(('kasa.','dashboard_camera.')):
+            return f"{alias}: {self.details(alias)['state']}."
         s=self.request('/api/states/'+entity)
         state=str(s.get('state','unknown'))
         if entity.startswith('climate.'):
@@ -71,6 +149,9 @@ class Home:
 
     def switch(self,alias,on):
         entity=self.entity(alias);domain=entity.split('.')[0]
+        if domain=='kasa':
+            self.dashboard_request('/kasa/'+entity.split('.',1)[1]+'/'+('on' if on else 'off'),write=True)
+            return 'Command sent. '+self.state(alias)
         if domain not in {'switch','light'}:raise ValueError('Only configured lights and switches can be turned on or off.')
         self.request('/api/services/'+domain+'/turn_'+('on' if on else 'off'),{'entity_id':entity})
         return 'Command sent. '+self.state(alias)
