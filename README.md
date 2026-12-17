@@ -113,3 +113,101 @@ Specialized QA defaults to shadow validation: final Qwen drafts are returned eve
 
 ## v0.9.6 — contextual answers and independent benchmark grading
 The QA engine preserves neighboring evidence in bounded context windows, uses natural grounded response prompts, and retries explicit abstentions locally before another public search. Private questions can use the local extractive reader but retain network isolation. Final validation stays non-blocking by default. Exports retain historical `grade` and `normalized_grade` and add `answer_grade` (heuristic content match, not verified truth); the dashboard counts answer matches separately. Private benchmark network checks remain active. No new dependencies.
+
+## SIMON Agent Engine (0.9.7)
+
+SIMON now has a durable task queue in `data/agent.db`, with separate background
+workers for Minecraft monitoring and public research. It uses fixed, typed
+Python actions rather than letting the 1.7B model generate shell commands.
+Keep SIMON running (one Uvicorn worker); tasks resume after an app restart,
+but missed checks while the PC is asleep or off cannot be reconstructed.
+The web interface has task reports, cancellation, and persistent notifications.
+With the page open and Speak responses enabled, it also reads new notices aloud.
+The standalone Raspberry Pi notification delivery is not implemented yet.
+
+### Minecraft (Java Edition)
+
+In PowerShell on the SIMON server, before launching the usual startup script:
+
+```powershell
+$env:SIMON_MINECRAFT_HOST = "127.0.0.1" # change if the game server is elsewhere
+$env:SIMON_MINECRAFT_PORT = "25565" # change if needed
+.\start.ps1
+```
+
+The server must expose standard Java server-list status. No RCON credentials or
+server modifications are needed. Bedrock/UDP, TPS, CPU/RAM and player names are
+not supported by this initial adapter. Status response time includes connection
+and request processing; it is not a dedicated ICMP or in-game latency measure.
+A failed check cannot distinguish a stopped server from a connection failure
+or a disabled status endpoint.
+
+Try: "Minecraft server status", "How many players are on my Minecraft server?",
+"Monitor my Minecraft server for a week", "Monitor my Minecraft server",
+"Stop monitoring my Minecraft server", "List tasks", "Report on task 1",
+"Cancel task 1". Monitoring samples once a minute while SIMON is running,
+records successes/failures, and notifies on initial state, changes in status
+availability and task completion. The report contains actual check counts and
+the most recent 100 observations, not invented data for missed intervals.
+
+### Smart home: Home Assistant bridge
+
+SIMON uses Home Assistant as a single integration point. Install Home Assistant
+on a supported host (for example a VM on your Windows server), add your Kasa
+devices using the [TP-Link integration](https://www.home-assistant.io/integrations/tplink/),
+and your Nest using the [Google Nest integration](https://www.home-assistant.io/integrations/nest/).
+Doorbell compatibility depends on its exact model/integration and whether it
+exposes a camera entity with snapshots. Nest's official integration uses Google's
+cloud API and Device Access setup; it is not entirely offline. Kasa devices may
+also require initial credentials depending on their model.
+
+Create an appropriate Home Assistant user/token; keep it on the SIMON server,
+never in Git, chat, or the browser. Set environment variables in the local
+PowerShell session before launching SIMON. Use the real entity IDs from Home
+Assistant's Developer Tools / States. Example only:
+
+```powershell
+$env:SIMON_HOME_URL = "http://192.168.1.50:8123"
+$secure = Read-Host "Home Assistant access token" -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try { $env:SIMON_HOME_TOKEN = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
+finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+$env:SIMON_HOME_DEVICES = '{"living room light":"light.living_room","lamp":"switch.lamp","thermostat":"climate.nest","doorbell":"camera.front_door"}'
+.\start.ps1
+```
+
+For LAN access use the usual `start-lan.ps1 -LanIP ...` **without** `-NoPassword`.
+SIMON refuses smart-home access in password-free LAN test mode. HTTP is not
+encrypted; use a trusted isolated LAN or configure HTTPS for the connection.
+Only allowlisted aliases can be accessed: no arbitrary service calls, entity
+discovery, camera recording, door unlocking, generated code or temperature
+changes outside conservative/device limits. Temperature changes require an
+existing supported single-setpoint HVAC mode. No auto-changing HVAC mode.
+
+Try: "List smart home devices", "Turn on the living room light", "Turn off lamp",
+"Check thermostat", "Set thermostat to 74 degrees Fahrenheit", "Check doorbell".
+Camera stills can be requested via the Smart Home panel's Snapshot button;
+actual image availability depends on Home Assistant integration support.
+The bridge sends a command and then reads the entity state; state may update
+asynchronously. A camera is not interpreted by the 1.7B text model.
+
+### Research and knowledge
+
+Enable public internet lookups in the existing Privacy panel, then say
+"Research Saturn", "Learn about radio astronomy", "Research local AI models
+every week", or "Research Mars daily". Explicit knowledge tasks collect up to
+five Wikipedia/OpenAlex sources per run, retain source metadata and durable
+local documents, and save into the existing searchable Knowledge Library.
+They do not train model weights or treat retrieved content as instructions.
+Recurring jobs pause when internet permission is off (including after restart)
+and resume when permission is explicitly enabled. Existing Research Projects
+and Q&A research engines remain available. Public queries leave the server;
+do not submit confidential topics to scheduled public research.
+
+### Timers
+
+Try "Set a timer for two minutes", "How much time is left on my timer?",
+"List timers", "Cancel my timer", "Dismiss finished timers", "Cancel next timer",
+"Cancel all timers". When several timers are present, a singular cancellation
+asks you to specify next, finished, or all rather than silently choosing one.
+With recent timer chat context, "How long is left?" and "Dismiss it" also work.
