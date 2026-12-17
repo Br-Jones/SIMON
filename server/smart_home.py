@@ -5,15 +5,17 @@ import os
 import re
 import httpx
 from urllib.parse import urlsplit
+from .local_home import LocalHome, config_path
 
 DOMAINS={'light','switch','climate','camera','binary_sensor','sensor','event'}
 
 class Home:
     def __init__(self, enabled=True):
         self.enabled=enabled
+        self.local=LocalHome()
 
     def configured(self):
-        return bool(self.ha_configured() or os.getenv("SIMON_DASHBOARD_URL"))
+        return bool(self.ha_configured() or os.getenv("SIMON_DASHBOARD_URL") or config_path().exists())
 
     def ha_configured(self):
         return bool(os.getenv("SIMON_HOME_URL") and os.getenv("SIMON_HOME_TOKEN"))
@@ -60,7 +62,10 @@ class Home:
             for name,entity in self.dashboard_config()[1].items():
                 if name in aliases:raise ValueError('Duplicate smart home alias across backends')
                 aliases[name]=entity
-        if not self.configured():raise ValueError('Configure Home Assistant or the existing dashboard backend first.')
+        for name,entity in self.local.aliases().items():
+            if name in aliases:raise ValueError('Duplicate smart home alias across backends')
+            aliases[name]=entity
+        if not self.configured():raise ValueError('Import your kitchen dashboard or configure Home Assistant first.')
         return aliases
 
     def dashboard_request(self,path,write=False):
@@ -78,17 +83,24 @@ class Home:
     @staticmethod
     def domain(entity):
         kind=entity.split('.')[0]
-        return {'kasa':'light','dashboard_camera':'camera'}.get(kind,kind)
+        return {'kasa':'light','dashboard_camera':'camera','native_kasa':'light','native_camera':'camera'}.get(kind,kind)
 
     def devices(self):
-        return [{'alias':name,'domain':self.domain(entity),
-                 'provider':'Kitchen dashboard' if entity.startswith(('kasa.','dashboard_camera.')) else 'Home Assistant',
-                 'snapshot':entity.startswith('camera.')} for name,entity in self.aliases().items()]
+        result=[]
+        for name,entity in self.aliases().items():
+            provider=('Built-in Kasa' if entity.startswith('native_kasa.') else 'Local camera' if entity.startswith('native_camera.') else
+                      'Kitchen dashboard' if entity.startswith(('kasa.','dashboard_camera.')) else 'Home Assistant')
+            snapshot=entity.startswith('camera.') or (entity.startswith('native_camera.') and bool(self.local.camera(name).get('snapshot_url')))
+            result.append({'alias':name,'domain':self.domain(entity),'provider':provider,'snapshot':snapshot})
+        return result
+
+    def close(self):self.local.close()
 
     def details(self,alias):
         entity=self.entity(alias)
         kind,id=entity.split('.',1)
         info={'alias':alias,'domain':self.domain(entity),'state':'unknown'}
+        if kind in {'native_kasa','native_camera'}:return {**info,**self.local.details(entity)}
         if kind=='kasa':
             result=self.dashboard_request('/kasa/'+id)
             if type(result.get('is_on')) is not bool:raise RuntimeError('Dashboard did not return a light state.')
@@ -138,8 +150,10 @@ class Home:
 
     def state(self,alias):
         entity=self.entity(alias)
-        if entity.startswith(('kasa.','dashboard_camera.')):
-            return f"{alias}: {self.details(alias)['state']}."
+        if entity.startswith(('kasa.','dashboard_camera.','native_kasa.','native_camera.')):
+            detail=self.details(alias)
+            count=f" ({detail['on_count']}/{detail['total']} on)" if 'on_count' in detail else ''
+            return f"{alias}: {detail['state']}{count}."
         s=self.request('/api/states/'+entity)
         state=str(s.get('state','unknown'))
         if entity.startswith('climate.'):
@@ -149,6 +163,9 @@ class Home:
 
     def switch(self,alias,on):
         entity=self.entity(alias);domain=entity.split('.')[0]
+        if domain=='native_kasa':
+            result=self.local.switch(entity,on)
+            return f"{alias}: {result['state']} ({result['on_count']}/{result['total']} on)."
         if domain=='kasa':
             self.dashboard_request('/kasa/'+entity.split('.',1)[1]+'/'+('on' if on else 'off'),write=True)
             return 'Command sent. '+self.state(alias)
@@ -177,5 +194,6 @@ class Home:
 
     def snapshot(self,alias):
         entity=self.entity(alias)
+        if entity.startswith('native_camera.'):return self.local.snapshot(entity)
         if not entity.startswith('camera.'):raise ValueError('Not a configured camera.')
         return self.request('/api/camera_proxy/'+entity,image=True)

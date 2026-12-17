@@ -66,6 +66,7 @@ async def lifespan(app):
     finally:
         stop.set()
         for worker in workers:worker.join(timeout=12)
+        await run_in_threadpool(home_bridge.close)
 
 app=FastAPI(title="SIMON",version="0.9.7",lifespan=lifespan)
 events=deque(maxlen=50)

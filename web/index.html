@@ -75,8 +75,8 @@ function deviceCard(device){
  card.append(header,state,detail,controls,error);
  function applyState(data){
   const st=data?.state||'unknown';const available=!['unknown','unavailable'].includes(st);
-  card.classList.toggle('on',st==='on');state.classList.toggle('unknown',!available);state.textContent=available?st:'Unavailable';
-  if(on){on.disabled=!available||(st==='on'&&provider!=='Kitchen dashboard')||pending.has(alias);off.disabled=!available||st==='off'||pending.has(alias);on.classList.toggle('secondary',st!=='on');off.classList.toggle('secondary',st!=='off')}
+  card.classList.toggle('on',st==='on'||st==='mixed');if(data?.total!=null)detail.textContent=data.on_count+'/'+data.total+' members on';state.classList.toggle('unknown',!available);state.textContent=available?st:'Unavailable';
+  if(on){on.disabled=!available||(st==='on'&&!['Kitchen dashboard','Built-in Kasa'].includes(provider))||pending.has(alias);off.disabled=!available||st==='off'||pending.has(alias);on.classList.toggle('secondary',st!=='on');off.classList.toggle('secondary',st!=='off')}
   if(domain==='climate'){
    const unit=data?.unit||'';state.textContent=data?.current!=null?data.current+' '+unit:available?st:'Unavailable';state.classList.toggle('device-temperature',data?.current!=null);
    detail.textContent='Mode: '+st+(data?.target!=null?' · target '+data.target+' '+unit:'');
@@ -98,7 +98,7 @@ async function homeRefresh(){
  const previous=[...cards.keys()].join('|'),next=r.devices.map(d=>d.alias).join('|');
  if(previous!==next||!$('homeDevices').children.length){cards.clear();$('homeDevices').replaceChildren();for(const d of r.devices)$('homeDevices').append(deviceCard(d))}
  $('homeStatus').textContent=r.detail||r.devices.length+' configured device'+(r.devices.length===1?'':'s')+' · live status';
- if(!r.devices.length){const empty=document.createElement('div');empty.className='panel home-empty';const title=document.createElement('h2');title.textContent='No devices configured';const text=document.createElement('p');text.textContent='Connect your kitchen dashboard backend or Home Assistant using the setup instructions in the SIMON README.';empty.append(title,text);$('homeDevices').replaceChildren(empty)}
+ if(!r.devices.length){const empty=document.createElement('div');empty.className='panel home-empty';const title=document.createElement('h2');title.textContent='No devices configured';const text=document.createElement('p');text.textContent='Import your kitchen dashboard to use built-in Kasa control, or configure Home Assistant using the README.';empty.append(title,text);$('homeDevices').replaceChildren(empty)}
  // Bounded parallel requests; no polling cameras for images.
  const devices=r.devices.slice();await Promise.all(Array.from({length:Math.min(4,devices.length)},async()=>{while(devices.length&&currentPage==='home')await updateDevice(devices.shift())}))
  }catch(e){$('homeStatus').textContent='Smart home unavailable: '+e.message;for(const c of cards.values()){c.last=null;c.applyState(null)}}
