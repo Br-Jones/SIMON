@@ -250,3 +250,55 @@ the configured Home Assistant bridge. No device readings are simulated.
 Use the Smart home page to see refreshed device states, switch lights directly,
 set supported thermostat targets in the native unit, and request supported
 camera snapshots. The same allowlisted integration is accessible via chat.
+
+### Run the Kasa backend inside SIMON (recommended)
+
+No separate kitchen-dashboard Python process is needed for Kasa. SIMON includes
+native `python-kasa` LAN discovery and control. Run this once from the SIMON
+folder on Windows, with the original dashboard ZIP available on that computer:
+
+```powershell
+py -3.11 scripts/import-home-dashboard.py "C:\path\to\smart-home-kitchen-dashboard.zip"
+.\start.ps1
+```
+
+For LAN access use the normal password-protected `start-lan.ps1` instead. The
+startup scripts install the added python-kasa dependency. The importer accepts
+the ZIP or the old `python-backend/main.py` directly. It reads only literal
+mappings (never executes the old code), writes `data/home-devices.json` (ignored
+by Git), and never copies credentials. No Kasa backend URL is required.
+Remove conflicting `SIMON_DASHBOARD_URL` configuration if switching to native
+control. Existing local configuration is not overwritten unless `--force` is
+explicitly supplied.
+
+To edit the file manually, replace the example device labels with actual Kasa
+aliases:
+
+```json
+{ "lights": {"kitchen lights":["Kitchen Left","Kitchen Right"],"lamp":["Desk Lamp"]}, "cameras":{} }
+```
+
+SIMON discovers devices on demand, keeps its own device connections, and checks
+each group member before issuing a command. The state is `on`, `off` or `mixed`,
+with a count of members on. A missing or ambiguous member makes the group
+unavailable; an unverified or partially successful command is reported as such.
+SIMON and the devices must be on a network where discovery is reachable.
+If devices require credentials, set both `SIMON_KASA_USERNAME` and
+`SIMON_KASA_PASSWORD` privately in the server environment (never in Git or chat).
+
+The old dashboard ZIP references relative camera reverse-proxy paths rather
+than direct image URLs. The importer skips those unless you supply
+`--camera-base http://<private-host>:<port>` for the existing camera proxy.
+The native camera adapter supports local HTTP(S) status and static snapshots
+when a real `snapshot_url` is explicitly configured. Example camera config:
+
+```json
+{ "front door": {"status_url":"http://192.168.1.20:8080/status","snapshot_url":"http://192.168.1.20:8080/snapshot.jpg"} }
+```
+
+Only private IP, localhost, or .local addresses are accepted; redirects and
+embedded credentials are not supported. Status indicates endpoint reachability,
+not verified video. The original thermostat UI was simulated; real Nest control
+still needs Home Assistant or a future Google Device Access integration.
+Music, weather, notes, and calendar are not imported in this smart-home migration.
+The separate LLM server and search/QA services remain unchanged.

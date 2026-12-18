@@ -88,7 +88,7 @@ def agent_command(text,tasks,home,minecraft,online):
         m=re.fullmatch(r'(?:show|view) (?:the )?(.+?)(?: snapshot)?',raw,re.I)
         if m and re.search(r'camera|doorbell',m[1],re.I):
             entity=home.entity(m[1])
-            if not entity.startswith('camera.'):return 'That is not a configured camera.'
+            if home.domain(entity)!='camera':return 'That is not a configured camera.'
             return 'Open the Smart Home panel and choose Snapshot for '+m[1]+'.'
     except (ValueError,RuntimeError) as exc:
         return str(exc)
