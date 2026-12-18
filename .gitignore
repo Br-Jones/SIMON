@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+models/
+.env
+.pytest_cache/
+
+voice/
+*.gguf
+*.dll
+*.exe
+
+search/config/
+
+.retrieval-venv/
