@@ -302,3 +302,21 @@ not verified video. The original thermostat UI was simulated; real Nest control
 still needs Home Assistant or a future Google Device Access integration.
 Music, weather, notes, and calendar are not imported in this smart-home migration.
 The separate LLM server and search/QA services remain unchanged.
+
+### Natural-language smart home names
+
+Chat now resolves configured device names without requiring their exact spelling:
+
+- "Master lights on" matches "master bedroom lights" when it is the only match.
+- "Lamps off" matches the sole configured lamp group.
+- "Turn the kitchen light on" matches "kitchen lights".
+- "Are the lamps off?" reads the current state without changing it.
+
+Exact names take precedence. Unique whole-word matches allow shortened names
+and singular/plural forms. Multiple matching groups prompt for clarification
+without issuing a command. For less obvious phrasing, SIMON asks the local Qwen
+model to suggest a single configured device by ID; the user must confirm with
+the suggested explicit command before SIMON acts. The model receives only the
+requested name and allowlisted device names, never credentials, IP addresses,
+or chat history. If the model is unavailable, exact and unique shortened names
+continue to work. This does not add unrestricted model device control.

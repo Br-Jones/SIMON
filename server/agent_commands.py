@@ -3,6 +3,7 @@ import math
 import re
 import time
 from .skills import normalize
+from .device_resolution import resolve, switch_intent, exact_or_subset, tokens, DEVICE_WORDS
 
 def duration_words(seconds):
     seconds=max(0,math.ceil(seconds))
@@ -34,7 +35,7 @@ def timer_command(text, rows, dismiss, now=time.time):
         return f"Dismissed {len(chosen)} timer{'s' if len(chosen)!=1 else ''}."
     return '\n'.join(f"Timer {i+1}: "+('finished' if x['expired'] else duration_words(x['due']-now())+' remaining')+'.' for i,x in enumerate(items))
 
-def agent_command(text,tasks,home,minecraft,online):
+def agent_command(text,tasks,home,minecraft,online,choose_device=None):
     raw=text.strip().rstrip('?.!')
     t=normalize(raw).strip()
     try:
@@ -67,24 +68,38 @@ def agent_command(text,tasks,home,minecraft,online):
             return f"Research task {id} queued. I will save public sources to my local knowledge library"+(' on a recurring schedule.' if interval else ' and notify you when finished.')
         if re.fullmatch(r'(?:list|show) (?:my |the )?smart home devices',t):
             return 'Configured devices: '+(', '.join(home.aliases()) or 'none')+'.'
-        m=re.fullmatch(r'(?:turn|switch) (on|off) (?:the )?(.+)',raw,re.I)
-        if m:return home.switch(m[2],m[1].lower()=='on')
-        m=re.fullmatch(r'(?:turn|switch) (?:the )?(.+?) (on|off)',raw,re.I)
-        if m:return home.switch(m[1],m[2].lower()=='on')
+        intent=switch_intent(text)
+        if intent:
+            name,action,explicit=intent
+            if explicit or tokens(name)&DEVICE_WORDS or home.enabled and home.configured():
+                try:
+                    aliases=home.aliases()
+                except ValueError:
+                    if explicit or tokens(name)&DEVICE_WORDS:raise
+                    aliases={}
+                switches={a for a,e in aliases.items() if home.domain(e) in {'light','switch'}}
+                if name.strip().casefold() in aliases and name.strip().casefold() not in switches:
+                    return 'Only configured lights and switches can be turned on or off.'
+                # A non-device bare phrase (e.g. "the game is on") is not a smart-home request.
+                if explicit or tokens(name)&DEVICE_WORDS or exact_or_subset(name,switches):
+                    alias,message=resolve(name,sorted(switches),choose_device,action)
+                    return message if message else home.switch(alias,action=='on')
         m=re.fullmatch(r'(?:set|adjust) (?:the )?(.+?) to (\d+(?:\.\d+)?)\s*(?:degrees?\s*)?(fahrenheit|celsius|f|c)?',t)
         if m and not re.search(r'\btimer\b',m[1]):
             if 'thermostat' in m[1] or (home.enabled and home.configured() and m[1].strip().lower() in home.aliases()):
                 return home.temperature(m[1],float(m[2]),m[3][0] if m[3] else None)
         m=re.fullmatch(r'(?:check|status of|what is the status of|what is the temperature of|what temperature is|what.s the temperature of) (?:the )?(.+)',raw,re.I)
+        if not m:m=re.fullmatch(r'(?:is|are) (?:the )?(.+?) (?:on|off)',raw,re.I)
         if m:
-            # Only explicit device aliases or common device requests; leave factual questions unchanged.
+            # Read-only name resolution uses the same canonical allowlist.
             name=m[1].lower()
-            if home.enabled:
-                try:
-                    if name in home.aliases():return home.state(name)
-                except ValueError:
-                    if re.search(r'thermostat|doorbell|camera|light|switch',name):raise
-            if re.search(r'thermostat|doorbell|camera',name):return home.state(name)
+            if home.enabled and home.configured():
+                aliases=home.aliases()
+                if exact_or_subset(name,aliases) or tokens(name)&DEVICE_WORDS:
+                    alias,message=resolve(name,sorted(aliases),choose_device)
+                    return message if message else home.state(alias)
+            elif tokens(name)&DEVICE_WORDS:
+                return home.state(name)
         m=re.fullmatch(r'(?:show|view) (?:the )?(.+?)(?: snapshot)?',raw,re.I)
         if m and re.search(r'camera|doorbell',m[1],re.I):
             entity=home.entity(m[1])
