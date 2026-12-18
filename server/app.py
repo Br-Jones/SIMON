@@ -332,7 +332,7 @@ def chat(q:Query):
         action=timer_command(timer_text,timers,dismiss)
         if action is not None:result=('timer',action,None)
     if not result:
-        action=agent_command(text,tasks,home_bridge,minecraft,internet_allowed,choose_device=lambda prompt:llm(prompt,[],task_mode=True,max_tokens=32,timeout=8))
+        action=agent_command(text,tasks,home_bridge,minecraft,internet_allowed,choose_device=lambda prompt:llm(prompt,[],task_mode=True,max_tokens=96,timeout=25))
         if action is not None:result=('agent',action,None)
     if result:
         skill,answer,payload=result
