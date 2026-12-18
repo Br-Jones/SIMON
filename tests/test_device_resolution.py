@@ -35,6 +35,39 @@ class DeviceResolutionTests(unittest.TestCase):
                 self.assertEqual(self.ask(phrase),'Changed')
                 self.home.switch.assert_called_with(alias,on)
         self.model.assert_not_called()
+    def test_room_descriptions(self):
+        for phrase,alias,on in [
+            ('turn off the food making room','kitchen lights',False),
+            ('cooking room on','kitchen lights',True),
+            ('turn off the room where we cook','kitchen lights',False),
+            ('turn on primary bedroom lights','master bedroom lights',True),
+        ]:
+            with self.subTest(phrase=phrase):
+                self.assertEqual(self.ask(phrase),'Changed')
+                self.home.switch.assert_called_with(alias,on)
+        self.model.assert_not_called()
+    def test_room_description_preserves_device_type_and_ambiguity(self):
+        self.home.aliases.return_value['kitchen fan']='native_kasa.kitchen fan'
+        self.assertIn('Which device',self.ask('turn off food making room'))
+        self.home.switch.assert_not_called()
+        self.assertEqual(self.ask('turn off food making room fan'),'Changed')
+        self.home.switch.assert_called_once_with('kitchen fan',False)
+        self.model.assert_not_called()
+    def test_model_output_formats_and_failures(self):
+        for output in ['1','ID: 1','{"id":1}','```json\n{"id":1}\n```','kitchen lights','"kitchen lights"']:
+            with self.subTest(output=output):
+                self.model.return_value=output
+                self.assertIn('Did you mean kitchen lights?',self.ask('turn off culinary space'))
+        for output,reason in [('0','no unique match'),('999','invalid model response'),('1 or 2','invalid model response')]:
+            self.model.return_value=output
+            self.assertIn(reason,self.ask('turn off culinary space'))
+        self.model.side_effect=TimeoutError
+        self.assertIn('local model unavailable or timed out',self.ask('turn off culinary space'))
+        self.home.switch.assert_not_called()
+    def test_semantic_room_read_only(self):
+        self.assertEqual(self.ask('are the food making room lights on?'),'Current state')
+        self.home.state.assert_called_once_with('kitchen lights')
+        self.home.switch.assert_not_called()
     def test_ambiguity_no_write(self):
         answer=self.ask('lights off')
         self.assertIn('Which device',answer)
