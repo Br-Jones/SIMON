@@ -310,13 +310,19 @@ Chat now resolves configured device names without requiring their exact spelling
 - "Master lights on" matches "master bedroom lights" when it is the only match.
 - "Lamps off" matches the sole configured lamp group.
 - "Turn the kitchen light on" matches "kitchen lights".
+- "Turn off the food making room" matches "kitchen lights" if unique.
+- "Primary bedroom lights on" matches "master bedroom lights" if unique.
 - "Are the lamps off?" reads the current state without changing it.
 
 Exact names take precedence. Unique whole-word matches allow shortened names
-and singular/plural forms. Multiple matching groups prompt for clarification
+and singular/plural forms. A small set of common room paraphrases (such as
+"cooking room" and "primary bedroom") also resolves directly when unique,
+while preserving device-type qualifiers. Multiple matching groups prompt for clarification
 without issuing a command. For less obvious phrasing, SIMON asks the local Qwen
 model to suggest a single configured device by ID; the user must confirm with
 the suggested explicit command before SIMON acts. The model receives only the
 requested name and allowlisted device names, never credentials, IP addresses,
 or chat history. If the model is unavailable, exact and unique shortened names
-continue to work. This does not add unrestricted model device control.
+continue to work. The response also distinguishes no model match, an invalid
+model response, and model unavailability or timeout. This does not add
+unrestricted model device control.
