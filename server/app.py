@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from .skills import route
+from .weather import Weather, weather_intent
 from .agent_tasks import Tasks
 from .agent_commands import timer_command, agent_command
 from .smart_home import Home
@@ -72,6 +73,7 @@ app=FastAPI(title="SIMON",version="0.9.7",lifespan=lifespan)
 events=deque(maxlen=50)
 lock=threading.Lock()
 online=False
+weather=Weather()
 MODEL=os.getenv("SIMON_MODEL","qwen3-1.7b")
 LLM_URL="http://127.0.0.1:"+str(int(os.getenv("SIMON_LLM_PORT","8081")))+"/v1/chat/completions"
 class Query(BaseModel):
@@ -323,6 +325,11 @@ def evidence_bundle(docs):
 def chat(q:Query):
     inspection=[]; replay=[]
     start=time.perf_counter(); text=q.text.strip(); source=None; sources=[]; verification='unverified'; result=route(text)
+    weather_place=weather_intent(text) if not result else None
+    if weather_place is not None:
+        answer,verification,sources=weather.answer(weather_place,internet_allowed)
+        source=sources[0] if sources else None
+        result=('weather',answer,None)
     if not result:
         timer_text=text
         if q.history and q.history[-1].get("role")=="assistant" and "timer" in q.history[-1].get("content","").lower():
@@ -336,7 +343,7 @@ def chat(q:Query):
         if action is not None:result=('agent',action,None)
     if result:
         skill,answer,payload=result
-        verification='local_tool'
+        if skill!='weather':verification='local_tool'
         if skill=="timer" and payload:
             with closing(sqlite3.connect(DB)) as db:
                 db.execute("INSERT INTO timers(id,due) VALUES (?,?)",(secrets.token_hex(8),time.time()+payload["seconds"]));db.commit()

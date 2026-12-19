@@ -13,6 +13,13 @@ class Skills(unittest.TestCase):
         self.assertIn("16",route("convert one gallon to cups")[1])
     def test_timer(self):
         self.assertEqual(route("set a timer for two minutes and thirty seconds")[2]["seconds"],150)
+    def test_clock_variants(self):
+        for question in ["what time is it", "What time is it?", "What’s the current time?",
+                         "what time is it right now", "tell me the time", "what is the time",
+                         "what date is it?", "what day is today?", "what's today's date?"]:
+            with self.subTest(question=question):
+                self.assertEqual(route(question)[0], "clock")
+        self.assertIsNone(route("what time is it in Tokyo?"))
     def test_unknown(self):
         self.assertIsNone(route("tell me about mountains"))
 if __name__=="__main__": unittest.main()
