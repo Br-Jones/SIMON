@@ -1,0 +1,9 @@
+use_default_settings: true
+server:
+  limiter: false
+  public_instance: false
+  secret_key: "replace-with-local-random-secret"
+search:
+  formats:
+    - html
+    - json
