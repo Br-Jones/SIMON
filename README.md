@@ -326,3 +326,37 @@ or chat history. If the model is unavailable, exact and unique shortened names
 continue to work. The response also distinguishes no model match, an invalid
 model response, and model unavailability or timeout. This does not add
 unrestricted model device control.
+
+
+### Fast clock and current weather
+
+"What time is it?", "what date is it?" and related phrases use the server's
+local system clock, with no model or internet call. Make sure Windows (or
+the future Raspberry Pi host) has the correct time zone.
+
+"What is the weather?", "what is the current weather?" and "how hot is it
+outside?" use Open-Meteo directly rather than the QA research engine. The
+response includes current modeled outdoor conditions, temperature, feels-like
+temperature, humidity, wind, and the provider's local timestamp. Only the
+configured city coordinates are sent to the weather API; no conversation or
+knowledge data is sent. Enable **Allow public internet lookups** in Settings
+for live weather (an explicit weather question does not require Automatic
+factual lookup). No weather request is made when public lookups are disabled.
+Successful responses are cached in memory for five minutes; stale or malformed
+data and network failures are reported rather than guessed. A request uses a
+four-second HTTP operation timeout. The first response depends on network
+latency; subsequent requests can use the cache.
+
+The default is Gilbert, Arizona (approximate city-center coordinates, not
+a home address). To change the default, set all three variables in the
+PowerShell session before starting SIMON:
+
+```powershell
+$env:SIMON_WEATHER_CITY = "Gilbert, Arizona"
+$env:SIMON_WEATHER_LATITUDE = "33.35"
+$env:SIMON_WEATHER_LONGITUDE = "-111.79"
+```
+
+This first version supports current weather at the configured location only,
+not multi-city queries or forecasts. See https://open-meteo.com/en/docs for
+provider details. No API key or added Python dependency is required.

@@ -45,10 +45,10 @@ ALLOWED.update({"second","seconds","minute","minutes","hour","hours","day","days
 NUM = r"(-?\d+(?:\.\d+)?)"
 UNIT = "("+"|".join(sorted(ALLOWED,key=len,reverse=True))+")"
 def route(text):
-    t=normalize(text).strip().rstrip("?.!")
-    if re.fullmatch(r"(?:what(?:'s| is) (?:the )?time|tell me the time|current time|time)",t):
+    t=normalize(text.replace("’", "'")).strip().rstrip("?.!")
+    if re.fullmatch(r"(?:what(?:'s| is) (?:the )?(?:current )?time|what time is it|tell me (?:the |current )?time|current time|time)(?: right now| now| here)?",t):
         return ("clock",datetime.now().strftime("It's %I:%M %p.").replace(" 0"," "),None)
-    if re.fullmatch(r"(?:what(?:'s| is) (?:the )?date|what day is it|today's date|date)",t):
+    if re.fullmatch(r"(?:what(?:'s| is) (?:the |today's )?date|what(?: day| date) is it|what day is today|(?:today's|current) date|date)(?: today)?",t):
         return ("clock",datetime.now().strftime("Today is %A, %B %d, %Y."),None)
     if re.search(r"\btimer\b",t) and re.search(r"\b(set|start|create)\b",t):
         durations=re.findall(NUM+r"\s*(hours?|minutes?|seconds?)\b",t)
